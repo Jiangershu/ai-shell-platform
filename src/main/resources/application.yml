@@ -5,13 +5,20 @@ spring:
   application:
     name: ai-shell-platform
   datasource:
-    url: jdbc:h2:file:./data/db/aishell;MODE=MySQL;DATABASE_TO_LOWER=TRUE;NON_KEYWORDS=USER,VALUE;DB_CLOSE_ON_EXIT=FALSE
-    driver-class-name: org.h2.Driver
-    username: sa
-    password:
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:aishell}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    username: ${MYSQL_USERNAME:root}
+    password: ${MYSQL_PASSWORD:password}
+  sql:
+    init:
+      # 启动时执行 db/schema-mysql.sql（CREATE TABLE IF NOT EXISTS，可重复执行）自动建表
+      mode: ${DB_SCHEMA_INIT:always}
+      encoding: UTF-8
+      schema-locations: classpath:db/schema-mysql.sql
   jpa:
     hibernate:
-      ddl-auto: update
+      # 表结构统一由 schema-mysql.sql 负责，避免 Hibernate 改表
+      ddl-auto: none
     open-in-view: false
     properties:
       hibernate:

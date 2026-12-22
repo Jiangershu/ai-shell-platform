@@ -1,6 +1,6 @@
 (() => {
     const TOKEN_KEY = 'aishell_token';
-    const TYPE_LABELS = { IMAGE: '文生图片', VIDEO: '文生视频', COMIC: '文生漫剧' };
+    const TYPE_LABELS = { IMAGE: '文字生成图片', VIDEO: '文字生成视频', COMIC: '文字生成漫剧' };
     const STATUS_LABELS = { QUEUED: '排队中', RUNNING: '生成中', SUCCEEDED: '已完成', FAILED: '失败', CANCELED: '已取消' };
 
     const state = {
@@ -96,11 +96,16 @@
             return;
         }
         if (busy) {
-            button.dataset.originalText = button.textContent;
+            // 备份 innerHTML 而不是 textContent：按钮内可能包含 <span id="estimatedCost"> 等子节点，
+            // 直接写 textContent 会把子节点永久移除，导致下次 $('estimatedCost') 取到 null。
+            button.dataset.originalHtml = button.innerHTML;
             button.textContent = busyText || '处理中…';
             button.disabled = true;
         } else {
-            button.textContent = button.dataset.originalText || button.textContent;
+            if (button.dataset.originalHtml !== undefined) {
+                button.innerHTML = button.dataset.originalHtml;
+                delete button.dataset.originalHtml;
+            }
             button.disabled = false;
         }
     }

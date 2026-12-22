@@ -4,6 +4,10 @@ spring:
     driver-class-name: org.h2.Driver
     username: sa
     password:
+  sql:
+    init:
+      # 测试使用 H2 内存库，表结构交由 Hibernate 生成，不执行 MySQL 建表脚本
+      mode: never
   jpa:
     hibernate:
       ddl-auto: create-drop
