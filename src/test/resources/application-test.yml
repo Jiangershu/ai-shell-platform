@@ -1,0 +1,38 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:aishell-test;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;MODE=MySQL;DATABASE_TO_LOWER=TRUE;NON_KEYWORDS=USER,VALUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+
+app:
+  scheduling:
+    enabled: false
+  auth:
+    expose-code: true
+  recharge:
+    provider: mock
+    secret: test-recharge-secret
+    pending-timeout-seconds: 0
+    compensate-interval-ms: 600000
+  ai:
+    provider: mock
+    mock-poll-delay-ms: 0
+  storage:
+    provider: local
+    local-dir: target/test-data/storage
+    public-base-url: http://localhost:8080
+  task:
+    max-concurrent: 3
+    poll-interval-ms: 600000
+    dispatch-interval-ms: 600000
+    initial-delay-ms: 600000
+
+logging:
+  level:
+    root: WARN
+    com.example.aishell: INFO

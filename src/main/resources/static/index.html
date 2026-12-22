@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>AI 漫创工坊 · 文生图 / 文生视频 / 文生漫剧</title>
+    <link rel="stylesheet" href="/app.css"/>
+</head>
+<body>
+<div id="toast" class="toast hidden"></div>
+
+<section id="authView" class="auth-shell">
+    <div class="auth-card">
+        <div class="brand">
+            <div class="brand-logo">AI</div>
+            <div>
+                <h1>AI 漫创工坊</h1>
+                <p>Seedream 图片 · Seedance 视频 · 漫剧分镜 · 一站式创作工作台</p>
+            </div>
+        </div>
+        <div class="auth-tabs">
+            <button type="button" class="tab-btn active" data-auth-tab="login">登录</button>
+            <button type="button" class="tab-btn" data-auth-tab="register">注册</button>
+        </div>
+        <form id="loginForm" class="auth-form">
+            <label>账号
+                <input id="loginAccount" autocomplete="username" placeholder="用户名 / 邮箱 / 手机号" required/>
+            </label>
+            <label>密码
+                <input id="loginPassword" type="password" autocomplete="current-password" placeholder="请输入密码" required/>
+            </label>
+            <button type="submit" class="btn primary block">登录</button>
+        </form>
+        <form id="registerForm" class="auth-form hidden">
+            <label>用户名
+                <input id="regUsername" autocomplete="username" placeholder="3-32 位字母、数字或下划线"/>
+            </label>
+            <label>邮箱（可选）
+                <input id="regEmail" type="email" placeholder="name@example.com"/>
+            </label>
+            <label>手机号（可选）
+                <input id="regPhone" placeholder="11 位手机号"/>
+            </label>
+            <div class="code-row">
+                <label>验证码
+                    <input id="regCode" placeholder="使用邮箱/手机号注册时必填"/>
+                </label>
+                <button type="button" id="sendCodeBtn" class="btn ghost">发送验证码</button>
+            </div>
+            <p class="hint">仅用户名注册可跳过验证码；使用邮箱或手机号注册需先获取验证码。</p>
+            <label>密码
+                <input id="regPassword" type="password" autocomplete="new-password" placeholder="8-64 位，同时包含字母和数字" required/>
+            </label>
+            <button type="submit" class="btn primary block">注册并进入</button>
+        </form>
+    </div>
+</section>
+
+<div id="appView" class="app hidden">
+    <header class="topbar">
+        <div class="brand small">
+            <div class="brand-logo">AI</div>
+            <div><strong>AI 漫创工坊</strong><span>Seedream · Seedance · 漫剧</span></div>
+        </div>
+        <div class="user-area">
+            <span id="userName" class="pill"></span>
+            <span class="balance">余额 <strong id="balanceValue">¥0.00</strong></span>
+            <button id="rechargeBtn" class="btn ghost small-btn">充值</button>
+            <button id="refreshBtn" class="btn ghost small-btn">刷新</button>
+            <button id="logoutBtn" class="btn ghost small-btn">退出</button>
+        </div>
+    </header>
+
+    <main class="layout">
+        <section class="panel creator">
+            <h2>开始创作</h2>
+            <div class="segmented" id="taskTypeTabs">
+                <button type="button" class="seg-btn active" data-task-type="IMAGE">文生图片</button>
+                <button type="button" class="seg-btn" data-task-type="VIDEO">文生视频</button>
+                <button type="button" class="seg-btn" data-task-type="COMIC">文生漫剧</button>
+            </div>
+            <div class="field-row">
+                <label>模型版本
+                    <select id="modelSelect"></select>
+                </label>
+                <label id="durationField" class="hidden">时长（秒）
+                    <input id="durationInput" type="number" min="2" max="120" value="5"/>
+                </label>
+                <label id="segmentDurationField" class="hidden">分镜时长（秒）
+                    <input id="segmentDurationInput" type="number" min="2" max="30" value="5"/>
+                </label>
+            </div>
+            <label class="block-label">原始文字描述
+                <textarea id="originText" rows="4"
+                          placeholder="描述你想生成的画面，例如：夜晚的赛博朋克城市街道，霓虹灯倒映在雨后的路面上"></textarea>
+            </label>
+            <div class="actions">
+                <button id="optimizeBtn" class="btn primary">优化提示词</button>
+                <span class="hint">先生成优化提示词，确认满意后再扣费创建任务</span>
+            </div>
+
+            <div id="draftPanel" class="draft-panel hidden">
+                <div class="draft-head">
+                    <h3>优化后的提示词</h3>
+                    <span id="draftMeta" class="tag"></span>
+                </div>
+                <textarea id="optimizedText" rows="4"></textarea>
+                <div class="draft-actions">
+                    <button id="keepEditBtn" type="button" class="btn ghost">继续修改</button>
+                    <button id="confirmBtn" type="button" class="btn primary">确认生成（预计 ¥<span id="estimatedCost">0.00</span>）</button>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel history">
+            <div class="panel-head">
+                <h2>任务与历史记录</h2>
+                <button id="loadMoreBtn" class="btn ghost small-btn hidden">加载更多</button>
+            </div>
+            <div id="taskList" class="task-list">
+                <p class="empty">暂无任务，从左侧开始你的第一次创作吧。</p>
+            </div>
+        </section>
+    </main>
+
+    <div id="rechargeModal" class="modal hidden">
+        <div class="modal-card">
+            <div class="modal-head">
+                <h2>余额充值</h2>
+                <button id="closeRechargeBtn" type="button" class="icon-btn">×</button>
+            </div>
+            <form id="rechargeForm" class="recharge-form">
+                <label>充值金额（元）
+                    <input id="rechargeAmount" type="number" min="0.01" step="0.01" value="50" required/>
+                </label>
+                <button type="submit" class="btn primary block">发起充值</button>
+            </form>
+            <div id="payResult" class="pay-result hidden"></div>
+            <h3>最近充值订单</h3>
+            <div id="orderList" class="order-list"></div>
+        </div>
+    </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,95 @@
+package com.example.aishell.config;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+@ConfigurationProperties(prefix = "app.ai")
+public class AiProperties {
+
+    /** mock：本地模拟生成；ark：火山方舟真实模型网关。 */
+    private String provider = "mock";
+    private String apiKey = "";
+    private String baseUrl = "https://ark.cn-beijing.volces.com/api/v3";
+    private String textModel = "";
+    private String comicModelId = "ultra_vision_agent_preview";
+    private int timeoutSeconds = 60;
+    /** 异步生成任务总超时时间（秒），默认 30 分钟。 */
+    private long taskTimeoutSeconds = 1800;
+    /** mock 模式模拟生成耗时，便于前端观察 QUEUED → RUNNING → SUCCEEDED。 */
+    private long mockPollDelayMs = 1500;
+    /** 版本标识 → 方舟模型ID 覆盖配置。 */
+    private Map<String, String> models = new LinkedHashMap<>();
+
+    public String getProvider() {
+        return provider;
+    }
+
+    public void setProvider(String provider) {
+        this.provider = provider;
+    }
+
+    public String getApiKey() {
+        return apiKey;
+    }
+
+    public void setApiKey(String apiKey) {
+        this.apiKey = apiKey;
+    }
+
+    public String getBaseUrl() {
+        return baseUrl;
+    }
+
+    public void setBaseUrl(String baseUrl) {
+        this.baseUrl = baseUrl;
+    }
+
+    public String getTextModel() {
+        return textModel;
+    }
+
+    public void setTextModel(String textModel) {
+        this.textModel = textModel;
+    }
+
+    public String getComicModelId() {
+        return comicModelId;
+    }
+
+    public void setComicModelId(String comicModelId) {
+        this.comicModelId = comicModelId;
+    }
+
+    public int getTimeoutSeconds() {
+        return timeoutSeconds;
+    }
+
+    public void setTimeoutSeconds(int timeoutSeconds) {
+        this.timeoutSeconds = timeoutSeconds;
+    }
+
+    public long getTaskTimeoutSeconds() {
+        return taskTimeoutSeconds;
+    }
+
+    public void setTaskTimeoutSeconds(long taskTimeoutSeconds) {
+        this.taskTimeoutSeconds = taskTimeoutSeconds;
+    }
+
+    public long getMockPollDelayMs() {
+        return mockPollDelayMs;
+    }
+
+    public void setMockPollDelayMs(long mockPollDelayMs) {
+        this.mockPollDelayMs = mockPollDelayMs;
+    }
+
+    public Map<String, String> getModels() {
+        return models;
+    }
+
+    public void setModels(Map<String, String> models) {
+        this.models = models;
+    }
+}

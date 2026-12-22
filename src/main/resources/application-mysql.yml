@@ -1,0 +1,22 @@
+# 生产环境示例：使用 MySQL 8 作为数据库。
+# 先执行 src/main/resources/db/schema-mysql.sql 初始化表结构，再以 --spring.profiles.active=mysql 启动。
+spring:
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:aishell}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    username: ${MYSQL_USERNAME:root}
+    password: ${MYSQL_PASSWORD:password}
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+
+app:
+  auth:
+    expose-code: ${AUTH_EXPOSE_CODE:false}
+  recharge:
+    provider: ${RECHARGE_PROVIDER:http}
+  ai:
+    provider: ${AI_PROVIDER:ark}
+  storage:
+    provider: ${STORAGE_PROVIDER:s3}
