@@ -45,12 +45,12 @@ public class MockPayController {
         RechargeOrder order = orderRepository.findByOrderNo(orderNo).orElse(null);
         if (order == null) {
             return ResponseEntity.status(404).contentType(TEXT_HTML_UTF8)
-                    .body(page("订单不存在", "未找到充值订单：" + escape(orderNo)));
+                    .body(page("订单不存在", "未找到充值订单：" + escape(orderNo), orderNo, "ERROR"));
         }
         if ("fail".equalsIgnoreCase(action)) {
             mockClient.simulateFailed(orderNo);
             return ResponseEntity.ok().contentType(TEXT_HTML_UTF8)
-                    .body(page("支付已取消（模拟）", "订单 " + escape(orderNo) + " 未完成支付，可返回工作台重新发起。"));
+                    .body(page("支付已取消（模拟）", "订单 " + escape(orderNo) + " 未完成支付，即将返回主页面。", orderNo, "FAIL"));
         }
         String tradeNo = "MOCKTRADE" + orderNo;
         mockClient.simulatePaid(orderNo, order.getAmount(), tradeNo);
@@ -64,13 +64,13 @@ public class MockPayController {
         if ("SUCCESS".equals(result)) {
             return ResponseEntity.ok().contentType(TEXT_HTML_UTF8)
                     .body(page("模拟支付成功", "订单 " + escape(orderNo) + " 已入账，金额 ¥" + order.getAmount().toPlainString()
-                            + "。可返回工作台查看最新余额与充值记录。"));
+                            + "。即将自动返回主页面并刷新余额。", orderNo, "SUCCESS"));
         }
         return ResponseEntity.ok().contentType(TEXT_HTML_UTF8)
-                .body(page("支付处理失败", "订单 " + escape(orderNo) + " 回调处理结果：" + escape(result)));
+                .body(page("支付处理失败", "订单 " + escape(orderNo) + " 回调处理结果：" + escape(result), orderNo, "ERROR"));
     }
 
-    private String page(String title, String message) {
+    private String page(String title, String message, String orderNo, String status) {
         return """
                 <!DOCTYPE html>
                 <html lang="zh-CN">
@@ -86,9 +86,27 @@ public class MockPayController {
                   a{display:inline-block;padding:10px 22px;border-radius:8px;background:#14b8a6;color:#042f2e;
                     text-decoration:none;font-weight:600}
                 </style></head>
-                <body><div class="card"><h1>%s</h1><p>%s</p><a href="/">返回工作台</a></div></body>
+                <body><div class="card"><h1>%s</h1><p>%s</p><a id="backBtn" href="/">立即返回工作台</a></div>
+                <script>
+                  (function () {
+                    var finished = false;
+                    function notifyParent() {
+                      if (finished) { return true; }
+                      if (window.parent && window.parent !== window) {
+                        finished = true;
+                        window.parent.postMessage({type: 'MOCK_PAY_DONE', orderNo: '%s', status: '%s'}, location.origin);
+                        return true;
+                      }
+                      return false;
+                    }
+                    document.getElementById('backBtn').addEventListener('click', function (e) {
+                      if (notifyParent()) { e.preventDefault(); }
+                    });
+                    setTimeout(notifyParent, 2000);
+                  })();
+                </script></body>
                 </html>
-                """.formatted(escape(title), escape(title), message);
+                """.formatted(escape(title), escape(title), message, escape(orderNo), escape(status));
     }
 
     private String escape(String text) {

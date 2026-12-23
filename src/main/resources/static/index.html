@@ -97,7 +97,7 @@
             </label>
             <div class="actions">
                 <button id="optimizeBtn" class="btn primary">优化提示词</button>
-                <span class="hint">先生成优化提示词，确认满意后再扣费创建任务</span>
+                <span class="hint">先生成优化提示词，也可把结果粘回上方继续优化；确认满意后再扣费创建任务</span>
             </div>
 
             <div id="draftPanel" class="draft-panel hidden">
@@ -131,14 +131,23 @@
                 <button id="closeRechargeBtn" type="button" class="icon-btn">×</button>
             </div>
             <form id="rechargeForm" class="recharge-form">
-                <label>充值金额（元）
-                    <input id="rechargeAmount" type="number" min="0.01" step="0.01" value="50" required/>
-                </label>
+                <label for="rechargeAmount">充值金额（元）</label>
+                <input id="rechargeAmount" type="number" min="0.01" step="0.01" value="50" required/>
                 <button type="submit" class="btn primary block">发起充值</button>
             </form>
             <div id="payResult" class="pay-result hidden"></div>
             <h3>最近充值订单</h3>
             <div id="orderList" class="order-list"></div>
+        </div>
+    </div>
+
+    <div id="cashierModal" class="modal hidden">
+        <div class="modal-card cashier-card">
+            <div class="modal-head">
+                <h2>收银台</h2>
+                <button id="closeCashierBtn" type="button" class="icon-btn">×</button>
+            </div>
+            <iframe id="cashierFrame" class="cashier-frame" title="收银台"></iframe>
         </div>
     </div>
 

@@ -4,3 +4,5 @@ data/
 *.iml
 *.log
 .DS_Store
+.trae/
+.workbuddy/

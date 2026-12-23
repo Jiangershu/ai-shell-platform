@@ -28,6 +28,7 @@ public class PromptController {
 
     @PostMapping("/confirm")
     public ConfirmResponse confirm(@Valid @RequestBody ConfirmRequest request) {
-        return promptService.confirm(UserContext.require(), request.draftId(), request.segmentDuration());
+        return promptService.confirm(UserContext.require(), request.draftId(),
+                request.segmentDuration(), request.optimizedText());
     }
 }

@@ -671,12 +671,25 @@ textarea {
 
 .recharge-form {
     display: flex;
-    gap: 12px;
-    align-items: flex-end;
+    flex-direction: column;
+    gap: 8px;
 }
 
 .recharge-form label {
-    flex: 1;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.cashier-card {
+    width: min(760px, 100%);
+}
+
+.cashier-frame {
+    width: 100%;
+    height: min(70vh, 620px);
+    border: none;
+    border-radius: 12px;
+    background: #0f172a;
 }
 
 .pay-result {

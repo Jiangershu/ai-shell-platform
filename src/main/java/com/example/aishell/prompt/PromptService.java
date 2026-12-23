@@ -96,12 +96,15 @@ public class PromptService {
      * 任一步骤失败整体回滚，不会出现扣费但没有任务的情况。
      */
     @Transactional
-    public ConfirmResponse confirm(Long userId, Long draftId, Integer segmentDuration) {
+    public ConfirmResponse confirm(Long userId, Long draftId, Integer segmentDuration, String optimizedText) {
         PromptDraft draft = promptDraftRepository.findById(draftId)
                 .filter(item -> item.getUserId().equals(userId))
                 .orElseThrow(() -> new ResourceNotFoundException("提示词草稿不存在"));
         if (draft.getStatus() != DraftStatus.DRAFT) {
             throw new BusinessException("该提示词草稿已确认或已失效，请重新优化");
+        }
+        if (optimizedText != null && !optimizedText.isBlank()) {
+            draft.setOptimizedText(optimizedText.trim());
         }
         ModelSpec spec = modelCatalog.resolve(draft.getTaskType(), draft.getModelId());
         BigDecimal cost = pricingService.estimate(draft.getTaskType(), draft.getDuration());

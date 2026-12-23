@@ -9,6 +9,8 @@ public class AiProperties {
 
     /** mock：本地模拟生成；ark：火山方舟真实模型网关。 */
     private String provider = "mock";
+    /** 提示词优化器单独开关：为空时跟随 provider，可设为 ark 让优化走 AI 而生成仍用 mock。 */
+    private String optimizerProvider = "";
     private String apiKey = "";
     private String baseUrl = "https://ark.cn-beijing.volces.com/api/v3";
     private String textModel = "";
@@ -27,6 +29,14 @@ public class AiProperties {
 
     public void setProvider(String provider) {
         this.provider = provider;
+    }
+
+    public String getOptimizerProvider() {
+        return optimizerProvider;
+    }
+
+    public void setOptimizerProvider(String optimizerProvider) {
+        this.optimizerProvider = optimizerProvider;
     }
 
     public String getApiKey() {

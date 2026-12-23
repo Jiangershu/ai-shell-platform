@@ -342,7 +342,11 @@
         try {
             const resp = await api('/api/prompt/confirm', {
                 method: 'POST',
-                body: { draftId: draft.draftId, segmentDuration: draft.segmentDuration }
+                body: {
+                    draftId: draft.draftId,
+                    segmentDuration: draft.segmentDuration,
+                    optimizedText: $('optimizedText').value.trim()
+                }
             });
             state.draft = null;
             $('draftPanel').classList.add('hidden');
@@ -636,7 +640,7 @@
             }
             list.innerHTML = resp.items.map((order) => {
                 const action = order.status === 0 && order.payUrl
-                    ? `<a href="${escapeHtml(order.payUrl)}" target="_blank" rel="noopener">去支付</a>`
+                    ? `<button type="button" class="link-btn cashier-pay" data-pay-url="${escapeHtml(order.payUrl)}">去支付</button>`
                     : '';
                 return `
                     <div class="order-item">
@@ -669,14 +673,33 @@
             const panel = $('payResult');
             panel.classList.remove('hidden');
             panel.innerHTML = `订单 ${escapeHtml(order.orderNo)} 已创建，金额 ¥${formatMoney(order.amount)}。
-                <a href="${escapeHtml(order.payUrl)}" target="_blank" rel="noopener">前往收银台完成支付</a>
-                <br/>支付完成后点击右上角「刷新」即可看到最新余额。`;
+                <button type="button" class="link-btn cashier-pay" data-pay-url="${escapeHtml(order.payUrl)}">前往收银台完成支付</button>
+                <br/>将在当前页面打开收银台，支付完成后自动返回主页面并刷新余额。`;
             await loadOrders();
         } catch (error) {
             toast(error.message, true);
         } finally {
             setBusy(btn, false);
         }
+    }
+
+    /* ---------------- 收银台 ---------------- */
+
+    function openCashier(payUrl) {
+        if (!payUrl) {
+            return;
+        }
+        $('rechargeModal').classList.add('hidden');
+        $('cashierFrame').src = payUrl;
+        $('cashierModal').classList.remove('hidden');
+    }
+
+    async function closeCashier() {
+        $('cashierModal').classList.add('hidden');
+        $('cashierFrame').src = 'about:blank';
+        await refreshMe(true);
+        await loadTasks(true);
+        await loadOrders();
     }
 
     /* ---------------- 初始化 ---------------- */
@@ -695,7 +718,7 @@
         $('optimizeBtn').addEventListener('click', optimizePrompt);
         $('keepEditBtn').addEventListener('click', () => {
             $('originText').focus();
-            toast('可修改原始描述后重新点击「优化提示词」');
+            toast('可修改原始描述或把优化结果粘回上方重新优化，也可直接编辑下方结果');
         });
         $('confirmBtn').addEventListener('click', confirmDraft);
 
@@ -710,9 +733,27 @@
         $('rechargeBtn').addEventListener('click', openRecharge);
         $('closeRechargeBtn').addEventListener('click', () => $('rechargeModal').classList.add('hidden'));
         $('rechargeModal').addEventListener('click', (event) => {
+            const payBtn = event.target.closest('.cashier-pay');
+            if (payBtn) {
+                openCashier(payBtn.dataset.payUrl);
+                return;
+            }
             if (event.target === $('rechargeModal')) {
                 $('rechargeModal').classList.add('hidden');
             }
+        });
+        $('closeCashierBtn').addEventListener('click', closeCashier);
+        $('cashierModal').addEventListener('click', (event) => {
+            if (event.target === $('cashierModal')) {
+                closeCashier();
+            }
+        });
+        window.addEventListener('message', async (event) => {
+            if (event.origin !== location.origin || !event.data || event.data.type !== 'MOCK_PAY_DONE') {
+                return;
+            }
+            toast(event.data.status === 'SUCCESS' ? '支付成功，余额已更新' : '支付未完成');
+            await closeCashier();
         });
         $('rechargeForm').addEventListener('submit', handleRecharge);
 

@@ -569,6 +569,59 @@ class AiShellFlowIntegrationTest {
         assertThat(getRange("/api/files/" + objectKey, "bytes=0-9").status()).isEqualTo(401);
     }
 
+    @Test
+    void reOptimizingAlreadyOptimizedPromptIsIdempotentAndEditedTextIsUsed() throws Exception {
+        String token = registerAndLogin("idempotentuser", "Passw0rd!");
+        long userId = get("/api/auth/me", token).body().path("id").asLong();
+        rechargeViaNotify(userId, token, "10.00", "TRADE-IDEMPOTENT-1");
+
+        ApiResponse first = postJson("/api/prompt/optimize", token, mapOf(
+                "originText", "平安夜，圣诞节",
+                "taskType", "IMAGE",
+                "modelVersion", "seedream-5.0"));
+        assertThat(first.status()).isEqualTo(200);
+        String optimized = first.body().path("optimizedText").asText();
+        assertThat(optimized).contains("平安夜，圣诞节，主体清晰突出");
+
+        // 将优化结果复制回原始描述再优化：修饰词不得重复叠加
+        ApiResponse second = postJson("/api/prompt/optimize", token, mapOf(
+                "originText", optimized,
+                "taskType", "IMAGE",
+                "modelVersion", "seedream-5.0"));
+        assertThat(second.status()).isEqualTo(200);
+        assertThat(second.body().path("optimizedText").asText()).isEqualTo(optimized);
+        assertThat(optimized.split("主体清晰突出", -1).length - 1).isEqualTo(1);
+
+        // 用户直接编辑最新优化结果后确认生成：应以编辑后的文本为准
+        long draftId = second.body().path("draftId").asLong();
+        String edited = "平安夜，圣诞节，温暖的烛光与飘雪，电影级光影层次";
+        ApiResponse confirm = postJson("/api/prompt/confirm", token, mapOf(
+                "draftId", draftId,
+                "optimizedText", edited));
+        assertThat(confirm.status()).isEqualTo(200);
+        long taskId = confirm.body().path("taskId").asLong();
+        assertThat(aiTaskRepository.findById(taskId).orElseThrow().getPrompt()).isEqualTo(edited);
+        assertThat(promptDraftRepository.findById(draftId).orElseThrow().getOptimizedText()).isEqualTo(edited);
+    }
+
+    @Test
+    void mockCashierPageNotifiesParentAndCreditsBalance() throws Exception {
+        String token = registerAndLogin("cashieruser", "Passw0rd!");
+        long userId = get("/api/auth/me", token).body().path("id").asLong();
+        ApiResponse created = postJson("/api/recharge/create", token, mapOf("amount", 20));
+        assertThat(created.status()).isEqualTo(200);
+        String orderNo = created.body().path("orderNo").asText();
+        assertThat(created.body().path("payUrl").asText())
+                .contains("/api/mock-pay/confirm?orderNo=" + orderNo);
+
+        ApiResponse cashier = get("/api/mock-pay/confirm?orderNo=" + orderNo, null);
+        assertThat(cashier.status()).isEqualTo(200);
+        assertThat(cashier.raw()).contains("模拟支付成功").contains("MOCK_PAY_DONE");
+        assertThat(cashier.raw()).contains("status: 'SUCCESS'");
+        assertThat(get("/api/auth/me", token).body().path("balance").decimalValue())
+                .isEqualByComparingTo("20.00");
+    }
+
     /* ---------------- 测试辅助 ---------------- */
 
     private String registerAndLogin(String username, String password) throws Exception {
