@@ -14,14 +14,18 @@ public class AiProperties {
     private String apiKey = "";
     private String baseUrl = "https://ark.cn-beijing.volces.com/api/v3";
     private String textModel = "";
-    private String comicModelId = "ultra_vision_agent_preview";
+    private String comicModelId = "doubao-seedance-2-5-260628";
     private int timeoutSeconds = 60;
     /** 异步生成任务总超时时间（秒），默认 30 分钟。 */
     private long taskTimeoutSeconds = 1800;
     /** mock 模式模拟生成耗时，便于前端观察 QUEUED → RUNNING → SUCCEEDED。 */
     private long mockPollDelayMs = 1500;
-    /** 版本标识 → 方舟模型ID 覆盖配置。 */
+    /** 版本标识 → 真实模型ID 覆盖配置。 */
     private Map<String, String> models = new LinkedHashMap<>();
+    /** OpenAI 兼容端点路径，便于网关路径差异时覆盖。 */
+    private String chatPath = "/chat/completions";
+    private String imagePath = "/images/generations";
+    private String videoPath = "/contents/generations/tasks";
 
     public String getProvider() {
         return provider;
@@ -101,5 +105,29 @@ public class AiProperties {
 
     public void setModels(Map<String, String> models) {
         this.models = models;
+    }
+
+    public String getChatPath() {
+        return chatPath;
+    }
+
+    public void setChatPath(String chatPath) {
+        this.chatPath = chatPath;
+    }
+
+    public String getImagePath() {
+        return imagePath;
+    }
+
+    public void setImagePath(String imagePath) {
+        this.imagePath = imagePath;
+    }
+
+    public String getVideoPath() {
+        return videoPath;
+    }
+
+    public void setVideoPath(String videoPath) {
+        this.videoPath = videoPath;
     }
 }

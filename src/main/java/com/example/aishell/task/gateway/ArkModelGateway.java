@@ -14,17 +14,15 @@ import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 火山方舟模型网关真实实现（app.ai.provider=ark）：
+ * 千星 OpenAI 兼容网关真实实现（app.ai.provider=live）：
  * <ul>
  *   <li>图片：Seedream 同步接口 POST /images/generations</li>
  *   <li>视频：Seedance 异步任务 POST /contents/generations/tasks + GET /contents/generations/tasks/{id}</li>
@@ -32,8 +30,6 @@ import tools.jackson.databind.json.JsonMapper;
  * </ul>
  * 不同方舟模型版本的参数可能略有差异，可在 submit 中按需调整请求字段。
  */
-@Component
-@ConditionalOnProperty(prefix = "app.ai", name = "provider", havingValue = "ark")
 public class ArkModelGateway implements ModelGateway {
 
     private static final Logger log = LoggerFactory.getLogger(ArkModelGateway.class);
@@ -84,7 +80,7 @@ public class ArkModelGateway implements ModelGateway {
         if (task.getDuration() != null) {
             body.put("duration", task.getDuration());
         }
-        Map<String, Object> response = postJson("/contents/generations/tasks", body);
+        Map<String, Object> response = postJson(videoPath(), body);
         String providerTaskId = firstText(response, "id", "task_id", "taskId");
         if (providerTaskId.isBlank()) {
             throw new IllegalStateException("方舟内容生成接口未返回任务ID");
@@ -99,7 +95,7 @@ public class ArkModelGateway implements ModelGateway {
         body.put("response_format", "url");
         body.put("size", AspectRatio.from(task.getAspectRatio()).size());
         body.put("watermark", false);
-        Map<String, Object> response = postJson("/images/generations", body);
+        Map<String, Object> response = postJson(imagePath(), body);
         List<String> urls = extractUrls(response, TaskType.IMAGE);
         if (urls.isEmpty()) {
             return PollResult.failed("方舟图片生成接口未返回图片地址");
@@ -118,7 +114,7 @@ public class ArkModelGateway implements ModelGateway {
         if (providerTaskId == null || providerTaskId.isBlank()) {
             return PollResult.failed("缺少方舟任务ID");
         }
-        Map<String, Object> response = getJson("/contents/generations/tasks/" + providerTaskId);
+        Map<String, Object> response = getJson(videoPath() + "/" + providerTaskId);
         String status = firstText(response, "status", "task_status").toLowerCase(Locale.ROOT);
         switch (status) {
             case "queued", "pending", "running", "processing" -> {
@@ -266,6 +262,14 @@ public class ArkModelGateway implements ModelGateway {
             return MediaKind.IMAGE;
         }
         return MediaKind.VIDEO;
+    }
+
+    private String imagePath() {
+        return aiProperties.getImagePath() == null ? "/images/generations" : aiProperties.getImagePath();
+    }
+
+    private String videoPath() {
+        return aiProperties.getVideoPath() == null ? "/contents/generations/tasks" : aiProperties.getVideoPath();
     }
 
     private String trimTrailingSlash(String value) {

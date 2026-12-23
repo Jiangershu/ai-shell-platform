@@ -11,8 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -20,8 +18,6 @@ import tools.jackson.databind.json.JsonMapper;
  * 本地模拟模型网关：无需 ARK_API_KEY 即可跑通「提交 → 轮询 → 产物转存 → 历史记录」全流程。
  * 模拟产物为 SVG 预览图（视频/漫剧同样以 SVG 预览代替真实 MP4，便于本地直接展示）。
  */
-@Component
-@ConditionalOnProperty(prefix = "app.ai", name = "provider", havingValue = "mock", matchIfMissing = true)
 public class MockModelGateway implements ModelGateway {
 
     private final AiProperties aiProperties;

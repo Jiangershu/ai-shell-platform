@@ -6,3 +6,4 @@ data/
 .DS_Store
 .trae/
 .workbuddy/
+application-local.yml

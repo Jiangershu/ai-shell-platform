@@ -6,7 +6,8 @@ app:
   recharge:
     provider: ${RECHARGE_PROVIDER:http}
   ai:
-    provider: ${AI_PROVIDER:ark}
+    # 生产默认真实调用模型网关；本地联调可设 AI_PROVIDER=mock 回退模拟
+    provider: ${AI_PROVIDER:live}
   storage:
     # 生产默认 S3 兼容对象存储（火山 TOS / 阿里 OSS / MinIO 等）；
     # 本地联调可用 STORAGE_PROVIDER=local 回退到本地磁盘。

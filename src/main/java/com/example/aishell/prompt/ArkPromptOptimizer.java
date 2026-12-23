@@ -75,7 +75,7 @@ public class ArkPromptOptimizer implements PromptOptimizer {
         body.put("temperature", 0.7);
         try {
             String response = restClient.post()
-                    .uri("/chat/completions")
+                    .uri(aiProperties.getChatPath() == null ? "/chat/completions" : aiProperties.getChatPath())
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(body)
                     .retrieve()

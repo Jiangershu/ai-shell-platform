@@ -429,7 +429,7 @@ class AiShellFlowIntegrationTest {
                 "duration", 15,
                 "segmentDuration", 5));
         assertThat(optimize.status()).isEqualTo(200);
-        assertThat(optimize.body().path("resolvedModelId").asText()).isEqualTo("ultra_vision_agent_preview");
+        assertThat(optimize.body().path("resolvedModelId").asText()).isEqualTo("doubao-seedance-2-5-260628");
         assertThat(optimize.body().path("segmentCount").asInt()).isEqualTo(3);
         assertThat(optimize.body().path("estimatedCost").decimalValue()).isEqualByComparingTo("22.5000");
 
@@ -437,7 +437,7 @@ class AiShellFlowIntegrationTest {
         ApiResponse confirm = postJson("/api/prompt/confirm", token, mapOf("draftId", draftId, "segmentDuration", 5));
         assertThat(confirm.status()).isEqualTo(200);
         long taskId = confirm.body().path("taskId").asLong();
-        assertThat(confirm.body().path("modelId").asText()).isEqualTo("ultra_vision_agent_preview");
+        assertThat(confirm.body().path("modelId").asText()).isEqualTo("doubao-seedance-2-5-260628");
         assertThat(confirm.body().path("balance").decimalValue()).isEqualByComparingTo("27.5000");
 
         taskExecutionService.dispatchQueued();

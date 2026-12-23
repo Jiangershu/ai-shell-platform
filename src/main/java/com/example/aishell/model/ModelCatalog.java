@@ -23,8 +23,8 @@ public class ModelCatalog {
         list.add(image("seedream-5.0", "Seedream 5.0", "doubao-seedream-5-0-pro-260628", overrides));
         list.add(image("seedream-5.5", "Seedream 5.5", "doubao-seedream-5-5-pro-260628", overrides));
         list.add(video("seedance-2.0", "Seedance 2.0", "doubao-seedance-2-0-260128", overrides));
-        list.add(video("seedance-2.5", "Seedance 2.5", "dreamina-seedance-2-5-260628", overrides));
-        list.add(video("seedance-2.6", "Seedance 2.6", "doubao-seedance-2-6-261215", overrides));
+        list.add(video("seedance-2.5", "Seedance 2.5", "doubao-seedance-2-5-260628", overrides));
+        list.add(video("seedance-2.6", "Seedance 2.6", "doubao-seedance-2-5-flash-261115", overrides));
         list.add(new ModelSpec(TaskType.COMIC, "seedance-2.0", "Seedance 2.0 漫剧", comicModelId));
         list.add(new ModelSpec(TaskType.COMIC, "seedance-2.5", "Seedance 2.5 漫剧", comicModelId));
         list.add(new ModelSpec(TaskType.COMIC, "seedance-2.6", "Seedance 2.6 漫剧", comicModelId));

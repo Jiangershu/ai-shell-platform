@@ -44,4 +44,13 @@ class PromptOptimizerConfigTest {
         properties.setOptimizerProvider("mock");
         assertThat(config.promptOptimizer(properties, jsonMapper)).isInstanceOf(MockPromptOptimizer.class);
     }
+
+    @Test
+    void supportsLiveProviderAlias() {
+        AiProperties properties = new AiProperties();
+        properties.setProvider("live");
+        properties.setApiKey("test-key");
+        properties.setTextModel("kimi-k3.1-pro");
+        assertThat(config.promptOptimizer(properties, jsonMapper)).isInstanceOf(ArkPromptOptimizer.class);
+    }
 }
