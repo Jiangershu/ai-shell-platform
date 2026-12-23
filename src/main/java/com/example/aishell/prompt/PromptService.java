@@ -9,6 +9,7 @@ import com.example.aishell.model.ModelSpec;
 import com.example.aishell.model.PricingService;
 import com.example.aishell.model.TaskType;
 import com.example.aishell.prompt.dto.ConfirmResponse;
+import com.example.aishell.prompt.dto.DirectGenerateRequest;
 import com.example.aishell.prompt.dto.OptimizeRequest;
 import com.example.aishell.prompt.dto.OptimizeResponse;
 import com.example.aishell.task.AiTask;
@@ -48,22 +49,25 @@ public class PromptService {
     }
 
     /**
-     * 优化提示词：调用文本优化模型后落库为新的 DRAFT，旧的 DRAFT 置为 SUPERSEDED。
+     * AI 优化提示词：调用文本优化模型后落库为新的 DRAFT，旧的 DRAFT 置为 SUPERSEDED，
+     * 并扣减 AI 优化积分（模型调用失败或积分不足时不会保存草稿、也不会扣费）。
      * 此步骤不做任何自动确认。
      */
     public OptimizeResponse optimize(Long userId, OptimizeRequest request) {
         TaskType taskType = request.taskType();
         ModelSpec spec = modelCatalog.resolve(taskType, request.modelVersion());
-        Integer duration = normalizeDuration(taskType, request.duration());
+        Integer duration = normalizeDuration(taskType, spec.version(), request.duration());
         int segmentDuration = resolveSegmentDuration(taskType, duration, request.segmentDuration());
         int segmentCount = taskType == TaskType.COMIC ? computeSegmentCount(duration, segmentDuration) : 0;
         AspectRatio ratio = AspectRatio.from(request.aspectRatio());
 
         String originText = request.originText().trim();
-        String optimizedText = promptOptimizer.optimize(originText, taskType, spec);
-        BigDecimal estimatedCost = pricingService.estimate(taskType, duration);
+        PromptOptimizer.OptimizedPrompt optimized = promptOptimizer.optimize(originText, taskType, spec);
+        String optimizedText = optimized.text();
+        BigDecimal estimatedCost = pricingService.estimate(taskType, spec.version(), duration);
+        BigDecimal optimizeCost = pricingService.optimizeCost(optimized.promptTokens(), optimized.completionTokens());
 
-        PromptDraft draft = transactionTemplate.execute(tx -> {
+        OptimizeResult result = transactionTemplate.execute(tx -> {
             promptDraftRepository.supersedeDrafts(userId, DraftStatus.DRAFT, DraftStatus.SUPERSEDED, LocalDateTime.now());
             PromptDraft entity = new PromptDraft();
             entity.setUserId(userId);
@@ -74,11 +78,18 @@ public class PromptService {
             entity.setDuration(duration);
             entity.setAspectRatio(ratio.label());
             entity.setStatus(DraftStatus.DRAFT);
-            return promptDraftRepository.save(entity);
+            PromptDraft saved = promptDraftRepository.save(entity);
+            BigDecimal balanceAfter = balanceService.consume(
+                    userId, "OPT-" + saved.getId(), optimizeCost,
+                    "AI优化提示词消耗积分（" + pricingService.optimizeModel()
+                            + "，输入 " + optimized.promptTokens() + " tokens，输出 "
+                            + optimized.completionTokens() + " tokens）");
+            return new OptimizeResult(saved, balanceAfter);
         });
-        if (draft == null) {
+        if (result == null) {
             throw new BusinessException("保存提示词草稿失败");
         }
+        PromptDraft draft = result.draft();
         return new OptimizeResponse(
                 draft.getId(),
                 draft.getOriginText(),
@@ -92,11 +103,18 @@ public class PromptService {
                 taskType == TaskType.COMIC ? segmentCount : null,
                 estimatedCost,
                 draft.getStatus().name(),
-                ratio.label());
+                ratio.label(),
+                optimizeCost,
+                result.balanceAfter(),
+                optimized.promptTokens(),
+                optimized.completionTokens());
+    }
+
+    private record OptimizeResult(PromptDraft draft, BigDecimal balanceAfter) {
     }
 
     /**
-     * 确认草稿并创建生成任务：检查余额并预扣费用 → 创建 QUEUED 任务 → 草稿置为 CONFIRMED。
+     * 确认草稿并创建生成任务：检查积分并预扣 → 创建 QUEUED 任务 → 草稿置为 CONFIRMED。
      * 任一步骤失败整体回滚，不会出现扣费但没有任务的情况。
      */
     @Transactional
@@ -114,15 +132,44 @@ public class PromptService {
         if (aspectRatio != null && !aspectRatio.isBlank()) {
             draft.setAspectRatio(AspectRatio.from(aspectRatio).label());
         }
-        ModelSpec spec = modelCatalog.resolve(draft.getTaskType(), draft.getModelId());
-        BigDecimal cost = pricingService.estimate(draft.getTaskType(), draft.getDuration());
         int resolvedSegmentDuration = resolveSegmentDuration(draft.getTaskType(), draft.getDuration(), segmentDuration);
-
         int updated = promptDraftRepository.markConfirmed(
                 draft.getId(), userId, DraftStatus.DRAFT, DraftStatus.CONFIRMED, LocalDateTime.now());
         if (updated != 1) {
             throw new BusinessException("该提示词草稿已确认或已失效，请重新优化");
         }
+        return createTaskFromDraft(userId, draft, resolvedSegmentDuration);
+    }
+
+    /**
+     * 跳过 AI 提示词优化，直接使用原始描述扣费创建生成任务。
+     * 仍落一条 CONFIRMED 状态的草稿便于追溯，但不调用任何文本优化模型。
+     */
+    @Transactional
+    public ConfirmResponse direct(Long userId, DirectGenerateRequest request) {
+        TaskType taskType = request.taskType();
+        ModelSpec spec = modelCatalog.resolve(taskType, request.modelVersion());
+        Integer duration = normalizeDuration(taskType, spec.version(), request.duration());
+        int segmentDuration = resolveSegmentDuration(taskType, duration, request.segmentDuration());
+        AspectRatio ratio = AspectRatio.from(request.aspectRatio());
+        String text = request.originText().trim();
+
+        PromptDraft draft = new PromptDraft();
+        draft.setUserId(userId);
+        draft.setOriginText(text);
+        draft.setOptimizedText(text);
+        draft.setTaskType(taskType);
+        draft.setModelId(spec.version());
+        draft.setDuration(duration);
+        draft.setAspectRatio(ratio.label());
+        draft.setStatus(DraftStatus.CONFIRMED);
+        PromptDraft saved = promptDraftRepository.save(draft);
+        return createTaskFromDraft(userId, saved, segmentDuration);
+    }
+
+    private ConfirmResponse createTaskFromDraft(Long userId, PromptDraft draft, int resolvedSegmentDuration) {
+        ModelSpec spec = modelCatalog.resolve(draft.getTaskType(), draft.getModelId());
+        BigDecimal cost = pricingService.estimate(draft.getTaskType(), draft.getModelId(), draft.getDuration());
 
         AiTask task = new AiTask();
         task.setUserId(userId);
@@ -139,7 +186,7 @@ public class PromptService {
         aiTaskRepository.save(task);
 
         BigDecimal balanceAfter = balanceService.consume(
-                userId, "TASK-" + task.getId(), cost, "生成任务预扣费用（" + task.getTaskType() + "）");
+                userId, "TASK-" + task.getId(), cost, "生成任务消耗积分（" + task.getTaskType() + "）");
 
         return new ConfirmResponse(
                 task.getId(),
@@ -152,17 +199,26 @@ public class PromptService {
                 task.getDuration());
     }
 
-    private Integer normalizeDuration(TaskType taskType, Integer duration) {
+    /**
+     * 按时长约束单次生成量：既匹配千星 Seedance 模型能力，也避免单个任务产出过多/过大的视频文件。
+     * Seedance 2.0 单段最多 15 秒，2.5 / 2.6 Flash 最多 30 秒；漫剧总时长不超过 60 秒且最多 8 个分镜。
+     */
+    private Integer normalizeDuration(TaskType taskType, String modelVersion, Integer duration) {
         if (taskType == TaskType.IMAGE) {
             return null;
         }
         if (duration == null) {
             throw new BusinessException("请设置生成时长（秒）");
         }
-        int min = taskType == TaskType.VIDEO ? 2 : 5;
-        int max = taskType == TaskType.VIDEO ? 120 : 600;
+        int min = taskType == TaskType.VIDEO ? 4 : 5;
+        int max;
+        if (taskType == TaskType.VIDEO) {
+            max = "seedance-2.0".equals(modelVersion) ? 15 : 30;
+        } else {
+            max = 60;
+        }
         if (duration < min || duration > max) {
-            throw new BusinessException("生成时长需在 " + min + "-" + max + " 秒之间");
+            throw new BusinessException("生成时长需在 " + min + "-" + max + " 秒之间（限制时长可避免生成过大的文件）");
         }
         return duration;
     }
@@ -172,8 +228,8 @@ public class PromptService {
             return 0;
         }
         int segment = segmentDuration == null ? 5 : segmentDuration;
-        if (segment < 2 || segment > 30) {
-            throw new BusinessException("分镜时长需在 2-30 秒之间");
+        if (segment < 4 || segment > 15) {
+            throw new BusinessException("分镜时长需在 4-15 秒之间");
         }
         if (computeSegmentCount(duration, segment) > 8) {
             throw new BusinessException("分镜数量不能超过 8 个，请调整总时长或分镜时长");

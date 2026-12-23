@@ -18,7 +18,7 @@ public class UserAccount {
     @Column(name = "user_id")
     private Long userId;
 
-    /** 余额/点数 */
+    /** 积分余额（1 元 = 100 积分） */
     @Column(nullable = false, precision = 12, scale = 4)
     private BigDecimal balance = new BigDecimal("0.0000");
 

@@ -12,8 +12,9 @@ public class AiProperties {
     /** 提示词优化器单独开关：为空时跟随 provider，可设为 ark 让优化走 AI 而生成仍用 mock。 */
     private String optimizerProvider = "";
     private String apiKey = "";
-    private String baseUrl = "https://ark.cn-beijing.volces.com/api/v3";
+    private String baseUrl = "https://token.soar.qjclouds.cn/laserStreamEr/00000000";
     private String textModel = "";
+    /** 兼容旧配置：漫剧现按所选版本统一走 app.ai.models 映射，此字段不再决定实际调用模型。 */
     private String comicModelId = "doubao-seedance-2-5-260628";
     private int timeoutSeconds = 60;
     /** 异步生成任务总超时时间（秒），默认 30 分钟。 */
@@ -22,10 +23,10 @@ public class AiProperties {
     private long mockPollDelayMs = 1500;
     /** 版本标识 → 真实模型ID 覆盖配置。 */
     private Map<String, String> models = new LinkedHashMap<>();
-    /** OpenAI 兼容端点路径，便于网关路径差异时覆盖。 */
-    private String chatPath = "/chat/completions";
-    private String imagePath = "/images/generations";
-    private String videoPath = "/contents/generations/tasks";
+    /** 千星官方端点路径，便于网关路径差异时覆盖。 */
+    private String chatPath = "/v1/chat/completions";
+    private String imagePath = "/api/v3/images/generations";
+    private String videoPath = "/api/v3/contents/generations/tasks";
 
     public String getProvider() {
         return provider;

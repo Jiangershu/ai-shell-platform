@@ -33,11 +33,11 @@ CREATE TABLE IF NOT EXISTS `verification_code` (
 
 CREATE TABLE IF NOT EXISTS `user_account` (
   `user_id` BIGINT NOT NULL COMMENT '用户ID，与 user.id 一对一',
-  `balance` DECIMAL(12,4) NOT NULL DEFAULT 0.0000 COMMENT '余额/点数',
+  `balance` DECIMAL(12,4) NOT NULL DEFAULT 0.0000 COMMENT '积分余额（1元=100积分，对齐字节跳动Seedance购买比例）',
   `version` INT NOT NULL DEFAULT 0 COMMENT '乐观锁版本',
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '余额最后更新时间',
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '积分最后更新时间',
   PRIMARY KEY (`user_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户余额账户表：保存用户当前可用余额及乐观锁版本';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户积分账户表：保存用户当前可用积分及乐观锁版本';
 
 CREATE TABLE IF NOT EXISTS `recharge_order` (
   `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '充值订单ID，主键',
@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS `recharge_order` (
   `external_order_no` VARCHAR(128) DEFAULT NULL COMMENT '外部充值接口订单号',
   `external_trade_no` VARCHAR(128) DEFAULT NULL COMMENT '外部支付交易号',
   `user_id` BIGINT NOT NULL COMMENT '下单用户ID',
-  `amount` DECIMAL(12,2) NOT NULL COMMENT '充值金额',
+  `amount` DECIMAL(12,2) NOT NULL COMMENT '充值金额（元，按1元=100积分到账）',
   `channel` VARCHAR(32) DEFAULT NULL COMMENT '外部透传渠道标识',
   `pay_url` VARCHAR(1024) DEFAULT NULL COMMENT '支付链接/二维码内容',
   `status` TINYINT NOT NULL DEFAULT 0 COMMENT '0待支付 1成功 2失败 3关闭',
@@ -77,15 +77,15 @@ CREATE TABLE IF NOT EXISTS `balance_ledger` (
   `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '流水ID，主键',
   `user_id` BIGINT NOT NULL COMMENT '所属用户ID',
   `order_no` VARCHAR(64) DEFAULT NULL COMMENT '关联充值订单号或任务号',
-  `change_amount` DECIMAL(12,4) NOT NULL COMMENT '正为充值/退款，负为消耗',
-  `balance_after` DECIMAL(12,4) NOT NULL COMMENT '变动后余额',
+  `change_amount` DECIMAL(12,4) NOT NULL COMMENT '积分变动额：正为充值/退款，负为消耗',
+  `balance_after` DECIMAL(12,4) NOT NULL COMMENT '变动后积分余额',
   `biz_type` VARCHAR(32) NOT NULL COMMENT 'RECHARGE / CONSUME / REFUND / ADJUST',
   `remark` VARCHAR(256) DEFAULT NULL COMMENT '流水备注说明',
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '流水发生时间',
   PRIMARY KEY (`id`),
   KEY `idx_user_created` (`user_id`, `created_at`),
   KEY `idx_order_no` (`order_no`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='余额流水表：记录每一次充值、消耗、退款与人工调整，用于账单追溯';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='积分流水表：记录每一次充值、消耗、退款与人工调整，用于账单追溯';
 
 CREATE TABLE IF NOT EXISTS `prompt_draft` (
   `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '草稿ID，主键',
@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS `ai_task` (
   `prompt` TEXT NOT NULL COMMENT '最终生成提示词',
   `duration` INT DEFAULT NULL COMMENT '视频/漫剧时长秒',
   `aspect_ratio` VARCHAR(16) NOT NULL DEFAULT '16:9' COMMENT '画面尺寸比例：1:1 / 4:3 / 3:4 / 16:9 / 9:16 / 21:9',
-  `cost_amount` DECIMAL(12,4) NOT NULL DEFAULT 0 COMMENT '预扣费用',
+  `cost_amount` DECIMAL(12,4) NOT NULL DEFAULT 0 COMMENT '预扣积分',
   `provider_task_id` VARCHAR(128) DEFAULT NULL COMMENT '方舟侧任务ID',
   `status` VARCHAR(16) NOT NULL DEFAULT 'QUEUED' COMMENT 'QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELED',
   `error_message` VARCHAR(512) DEFAULT NULL COMMENT '任务失败或取消的原因',

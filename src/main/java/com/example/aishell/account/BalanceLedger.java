@@ -32,11 +32,11 @@ public class BalanceLedger {
     @Column(name = "order_no", length = 64)
     private String orderNo;
 
-    /** 余额变动额：正为充值/退款，负为消耗 */
+    /** 积分变动额：正为充值/退款，负为消耗 */
     @Column(name = "change_amount", nullable = false, precision = 12, scale = 4)
     private BigDecimal changeAmount;
 
-    /** 变动后余额 */
+    /** 变动后积分余额 */
     @Column(name = "balance_after", nullable = false, precision = 12, scale = 4)
     private BigDecimal balanceAfter;
 

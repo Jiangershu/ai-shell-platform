@@ -64,7 +64,7 @@ public class MockPayController {
         if ("SUCCESS".equals(result)) {
             return ResponseEntity.ok().contentType(TEXT_HTML_UTF8)
                     .body(page("模拟支付成功", "订单 " + escape(orderNo) + " 已入账，金额 ¥" + order.getAmount().toPlainString()
-                            + "。即将自动返回主页面并刷新余额。", orderNo, "SUCCESS"));
+                            + "。即将自动返回主页面并刷新积分。", orderNo, "SUCCESS"));
         }
         return ResponseEntity.ok().contentType(TEXT_HTML_UTF8)
                 .body(page("支付处理失败", "订单 " + escape(orderNo) + " 回调处理结果：" + escape(result), orderNo, "ERROR"));

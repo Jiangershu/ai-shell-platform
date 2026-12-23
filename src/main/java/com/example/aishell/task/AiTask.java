@@ -57,7 +57,7 @@ public class AiTask {
     @Column(name = "aspect_ratio", nullable = false, length = 16)
     private String aspectRatio = "16:9";
 
-    /** 预扣费用 */
+    /** 预扣积分 */
     @Column(name = "cost_amount", nullable = false, precision = 12, scale = 4)
     private BigDecimal costAmount = BigDecimal.ZERO;
 

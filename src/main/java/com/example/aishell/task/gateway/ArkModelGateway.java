@@ -1,10 +1,12 @@
 package com.example.aishell.task.gateway;
 
+import com.example.aishell.common.BusinessException;
 import com.example.aishell.config.AiProperties;
 import com.example.aishell.model.AspectRatio;
 import com.example.aishell.model.TaskType;
 import com.example.aishell.record.MediaKind;
 import com.example.aishell.task.AiTask;
+import java.net.ProxySelector;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -22,13 +24,12 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 千星 OpenAI 兼容网关真实实现（app.ai.provider=live）：
+ * 千星官方网关真实实现（app.ai.provider=live），baseUrl 为 .../laserStreamEr/00000000：
  * <ul>
- *   <li>图片：Seedream 同步接口 POST /images/generations</li>
- *   <li>视频：Seedance 异步任务 POST /contents/generations/tasks + GET /contents/generations/tasks/{id}</li>
- *   <li>漫剧：统一路由到 Managed Agent 模型（app.ai.comic-model-id），按异步内容生成任务提交与轮询</li>
+ *   <li>图片：Seedream 同步接口 POST /api/v3/images/generations</li>
+ *   <li>视频：Seedance 异步任务 POST /api/v3/contents/generations/tasks + GET .../tasks/{id}</li>
+ *   <li>漫剧：与视频共用 Seedance 异步内容生成接口（app.ai.comic-model-id）</li>
  * </ul>
- * 不同方舟模型版本的参数可能略有差异，可在 submit 中按需调整请求字段。
  */
 public class ArkModelGateway implements ModelGateway {
 
@@ -43,10 +44,12 @@ public class ArkModelGateway implements ModelGateway {
         this.jsonMapper = jsonMapper;
         String apiKey = aiProperties.getApiKey();
         if (apiKey == null || apiKey.isBlank()) {
-            throw new IllegalStateException("APP.AI.PROVIDER=ark 时必须配置 ARK_API_KEY");
+            throw new IllegalStateException("实时 AI 模式必须配置 AI_API_KEY（或激活 local profile）");
         }
         int timeoutSeconds = Math.max(5, aiProperties.getTimeoutSeconds());
+        // 显式直连，避免本机系统代理（如代理软件）拦截网关请求返回空响应 {}
         HttpClient httpClient = HttpClient.newBuilder()
+                .proxy(ProxySelector.of(null))
                 .connectTimeout(Duration.ofSeconds(Math.min(15, timeoutSeconds)))
                 .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
@@ -72,18 +75,18 @@ public class ArkModelGateway implements ModelGateway {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", task.getModelId());
         List<Map<String, Object>> content = new ArrayList<>();
-        // 视频/漫剧接口未统一提供比例字段，将比例约束写入文本，兼容不同方舟模型版本
-        String promptWithRatio = task.getPrompt() + "。画面比例：" + ratio.label()
-                + "（约 " + ratio.size() + "）";
-        content.add(Map.of("type", "text", "text", promptWithRatio));
+        content.add(Map.of("type", "text", "text", task.getPrompt()));
         body.put("content", content);
+        // 千星 Seedance 官方字段为 ratio（16:9 / 9:16 / 1:1 等），不是 aspect_ratio
+        body.put("ratio", ratio.label());
         if (task.getDuration() != null) {
             body.put("duration", task.getDuration());
         }
+        log.info("提交内容生成任务 taskId={} model={} path={}", task.getId(), task.getModelId(), videoPath());
         Map<String, Object> response = postJson(videoPath(), body);
         String providerTaskId = firstText(response, "id", "task_id", "taskId");
         if (providerTaskId.isBlank()) {
-            throw new IllegalStateException("方舟内容生成接口未返回任务ID");
+            throw new IllegalStateException("模型网关内容生成接口未返回任务ID，响应：" + truncate(response.toString(), 500));
         }
         return SubmitResult.async(providerTaskId);
     }
@@ -95,10 +98,15 @@ public class ArkModelGateway implements ModelGateway {
         body.put("response_format", "url");
         body.put("size", AspectRatio.from(task.getAspectRatio()).size());
         body.put("watermark", false);
+        log.info("提交图片生成任务 taskId={} model={} path={} size={}",
+                task.getId(), task.getModelId(), imagePath(), body.get("size"));
         Map<String, Object> response = postJson(imagePath(), body);
-        List<String> urls = extractUrls(response, TaskType.IMAGE);
+        List<String> urls = extractUrls(response);
         if (urls.isEmpty()) {
-            return PollResult.failed("方舟图片生成接口未返回图片地址");
+            log.warn("图片生成接口未返回图片地址 taskId={} model={} response={}",
+                    task.getId(), task.getModelId(), truncate(response.toString(), 500));
+            return PollResult.failed("模型网关图片生成接口未返回图片地址，响应："
+                    + truncate(response.toString(), 500) + "。" + imageModelHint());
         }
         List<GeneratedArtifact> artifacts = new ArrayList<>();
         int segmentNo = 1;
@@ -131,7 +139,7 @@ public class ArkModelGateway implements ModelGateway {
                 return PollResult.running();
             }
         }
-        List<String> urls = extractUrls(response, task.getTaskType());
+        List<String> urls = extractUrls(response);
         if (urls.isEmpty()) {
             return PollResult.failed("方舟任务已完成但未返回产物地址");
         }
@@ -158,10 +166,13 @@ public class ArkModelGateway implements ModelGateway {
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(body)
                     .retrieve()
+                    .onStatus(status -> status.isError(), (request, res) -> {
+                        throw errorResponse("调用模型网关失败", path, res);
+                    })
                     .body(String.class);
             return parseObject(response);
         } catch (RestClientException ex) {
-            throw new IllegalStateException("调用方舟接口失败（" + path + "）：" + ex.getMessage(), ex);
+            throw new IllegalStateException("调用模型网关失败（" + path + "）：" + describe(ex), ex);
         }
     }
 
@@ -170,11 +181,76 @@ public class ArkModelGateway implements ModelGateway {
             String response = restClient.get()
                     .uri(path)
                     .retrieve()
+                    .onStatus(status -> status.isError(), (request, res) -> {
+                        throw errorResponse("查询模型网关任务失败", path, res);
+                    })
                     .body(String.class);
             return parseObject(response);
         } catch (RestClientException ex) {
-            throw new IllegalStateException("查询方舟任务失败（" + path + "）：" + ex.getMessage(), ex);
+            throw new IllegalStateException("查询模型网关任务失败（" + path + "）：" + describe(ex), ex);
         }
+    }
+
+    /** 串联异常链，避免 RestClient 只报 "I/O error: null" 看不到真实原因。 */
+    private String describe(Throwable ex) {
+        StringBuilder sb = new StringBuilder();
+        Throwable current = ex;
+        while (current != null) {
+            if (!sb.isEmpty()) {
+                sb.append(" <- ");
+            }
+            sb.append(current.getClass().getSimpleName());
+            if (current.getMessage() != null && !current.getMessage().isBlank()) {
+                sb.append(": ").append(current.getMessage());
+            }
+            current = current.getCause() == current ? null : current.getCause();
+        }
+        return truncate(sb.toString(), 600);
+    }
+
+    private BusinessException errorResponse(String prefix, String path,
+                                            org.springframework.http.client.ClientHttpResponse res) throws java.io.IOException {
+        String errorBody = new String(res.getBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        String message = prefix + "（HTTP " + res.getStatusCode().value() + "，" + path + "）："
+                + truncate(extractUpstreamMessage(errorBody), 500);
+        if (path.equals(imagePath())) {
+            message += "。" + imageModelHint();
+        }
+        log.warn("{}", message);
+        return new BusinessException(message);
+    }
+
+    /** 优先提取网关 error.message，避免把整段 JSON 直接堆到前端失败原因里。 */
+    private String extractUpstreamMessage(String errorBody) {
+        if (errorBody == null || errorBody.isBlank()) {
+            return "空响应体";
+        }
+        try {
+            JsonNode node = jsonMapper.readTree(errorBody);
+            String upstream = node.path("error").path("message").asText("");
+            if (upstream.isBlank()) {
+                upstream = node.path("message").asText("");
+            }
+            if (!upstream.isBlank()) {
+                return upstream + "（原始响应：" + truncate(errorBody, 300) + "）";
+            }
+        } catch (RuntimeException ignored) {
+            // 非 JSON 响应直接展示原文
+        }
+        return errorBody;
+    }
+
+    private String imageModelHint() {
+        return "当前千星账号未开通图片模型（如 dola-seedream-5-0-pro-260628），"
+                + "请在千星平台「模型广场」开通 Seedream 图片模型后重试；"
+                + "本地临时体验可设 AI_PROVIDER=mock";
+    }
+
+    private String truncate(String text, int maxLength) {
+        if (text == null) {
+            return "";
+        }
+        return text.length() <= maxLength ? text : text.substring(0, maxLength);
     }
 
     @SuppressWarnings("unchecked")
@@ -201,16 +277,9 @@ public class ArkModelGateway implements ModelGateway {
         return message.isBlank() ? "方舟任务失败，状态：" + fallback : message;
     }
 
-    @SuppressWarnings("unchecked")
-    private List<String> extractUrls(Map<String, Object> response, TaskType taskType) {
+    private List<String> extractUrls(Map<String, Object> response) {
         List<String> urls = new ArrayList<>();
-        collectUrl(response.get("url"), urls);
-        collectUrl(response.get("video_url"), urls);
-        collectUrl(response.get("image_url"), urls);
-        collectFromContainer(response.get("data"), urls);
-        collectFromContainer(response.get("output"), urls);
-        collectFromContainer(response.get("content"), urls);
-        collectFromContainer(response.get("result"), urls);
+        collectFromContainer(response, urls);
         return urls.stream().filter(url -> !url.isBlank()).distinct().toList();
     }
 
@@ -228,15 +297,13 @@ public class ArkModelGateway implements ModelGateway {
             return;
         }
         if (container instanceof Map<?, ?> map) {
-            for (String key : List.of("url", "video_url", "video_urls", "image_url", "image_urls", "images", "videos")) {
-                collectFromContainer(map.get(key), urls);
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                String key = String.valueOf(entry.getKey()).toLowerCase(Locale.ROOT);
+                if (key.contains("prompt") || key.contains("error") || key.contains("message")) {
+                    continue;
+                }
+                collectFromContainer(entry.getValue(), urls);
             }
-        }
-    }
-
-    private void collectUrl(Object value, List<String> urls) {
-        if (value instanceof String text && looksLikeUrl(text)) {
-            urls.add(text);
         }
     }
 
@@ -265,11 +332,11 @@ public class ArkModelGateway implements ModelGateway {
     }
 
     private String imagePath() {
-        return aiProperties.getImagePath() == null ? "/images/generations" : aiProperties.getImagePath();
+        return aiProperties.getImagePath() == null ? "/api/v3/images/generations" : aiProperties.getImagePath();
     }
 
     private String videoPath() {
-        return aiProperties.getVideoPath() == null ? "/contents/generations/tasks" : aiProperties.getVideoPath();
+        return aiProperties.getVideoPath() == null ? "/api/v3/contents/generations/tasks" : aiProperties.getVideoPath();
     }
 
     private String trimTrailingSlash(String value) {

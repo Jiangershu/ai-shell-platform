@@ -3,6 +3,7 @@ package com.example.aishell.prompt;
 import com.example.aishell.auth.UserContext;
 import com.example.aishell.prompt.dto.ConfirmRequest;
 import com.example.aishell.prompt.dto.ConfirmResponse;
+import com.example.aishell.prompt.dto.DirectGenerateRequest;
 import com.example.aishell.prompt.dto.OptimizeRequest;
 import com.example.aishell.prompt.dto.OptimizeResponse;
 import jakarta.validation.Valid;
@@ -30,5 +31,11 @@ public class PromptController {
     public ConfirmResponse confirm(@Valid @RequestBody ConfirmRequest request) {
         return promptService.confirm(UserContext.require(), request.draftId(),
                 request.segmentDuration(), request.optimizedText(), request.aspectRatio());
+    }
+
+    /** 不经过 AI 优化，直接用原始描述扣费创建任务。 */
+    @PostMapping("/direct")
+    public ConfirmResponse direct(@Valid @RequestBody DirectGenerateRequest request) {
+        return promptService.direct(UserContext.require(), request);
     }
 }

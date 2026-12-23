@@ -13,6 +13,7 @@ import com.example.aishell.task.gateway.ModelGateway;
 import com.example.aishell.task.gateway.PollResult;
 import com.example.aishell.task.gateway.SubmitResult;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,7 +27,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <ol>
  *   <li>dispatcher 定时认领 QUEUED 任务，提交模型网关并记录 providerTaskId（受最大并发数限制）</li>
  *   <li>poller 定时轮询 RUNNING 任务，成功后立即下载产物转存对象存储并写 generation_record</li>
- *   <li>失败或超过 30 分钟超时则标记 FAILED 并退还预扣费用</li>
+ *   <li>失败或超过 30 分钟超时则标记 FAILED 并退还预扣积分</li>
  * </ol>
  * 网络调用与存储 IO 均放在数据库事务之外，状态落库使用条件更新保证并发安全。
  */
@@ -159,37 +160,73 @@ public class TaskExecutionService {
             failTask(taskId, "模型未返回任何生成产物");
             return;
         }
-        transactionTemplate.executeWithoutResult(tx -> {
-            AiTask task = aiTaskRepository.findById(taskId).orElse(null);
-            if (task == null || task.getStatus() != TaskStatus.RUNNING) {
-                return;
-            }
+        AiTask task = aiTaskRepository.findById(taskId).orElse(null);
+        if (task == null || task.getStatus() != TaskStatus.RUNNING) {
+            return;
+        }
+
+        // 大文件下载与上传放在事务外，避免转存期间长时间占用数据库连接；
+        // 记录落库用独立短事务，若状态已变化或写入失败则清理刚上传的对象，防止产生孤儿文件。
+        List<StoredArtifact> storedArtifacts = new ArrayList<>();
+        try {
             for (GeneratedArtifact artifact : result.artifacts()) {
                 String keyPrefix = "tasks/" + taskId + "/seg-" + artifact.segmentNo();
                 StoredObject stored = artifactStorage.store(keyPrefix, artifact);
-                GenerationRecord record = new GenerationRecord();
-                record.setTaskId(taskId);
-                record.setUserId(task.getUserId());
-                record.setSegmentNo(artifact.segmentNo());
-                record.setMediaType(artifact.mediaType());
-                record.setObjectKey(stored.objectKey());
-                record.setUrl(stored.url());
-                record.setThumbnailUrl(artifact.thumbnailUrl());
-                record.setDuration(artifact.duration());
-                record.setWidth(artifact.width());
-                record.setHeight(artifact.height());
-                record.setStatus(GenerationRecord.STATUS_ACTIVE);
-                generationRecordRepository.save(record);
+                storedArtifacts.add(new StoredArtifact(artifact, stored));
             }
-            int updated = aiTaskRepository.markFinished(
-                    taskId, TaskStatus.RUNNING, TaskStatus.SUCCEEDED, null, LocalDateTime.now());
-            if (updated != 1) {
-                log.warn("任务状态已变更，跳过成功标记 taskId={}", taskId);
+            boolean committed = Boolean.TRUE.equals(transactionTemplate.execute(tx -> {
+                int updated = aiTaskRepository.markFinished(
+                        taskId, TaskStatus.RUNNING, TaskStatus.SUCCEEDED, null, LocalDateTime.now());
+                if (updated != 1) {
+                    return false;
+                }
+                AiTask current = aiTaskRepository.findById(taskId).orElse(null);
+                if (current == null) {
+                    return false;
+                }
+                for (StoredArtifact item : storedArtifacts) {
+                    GeneratedArtifact artifact = item.artifact();
+                    StoredObject stored = item.stored();
+                    GenerationRecord record = new GenerationRecord();
+                    record.setTaskId(taskId);
+                    record.setUserId(current.getUserId());
+                    record.setSegmentNo(artifact.segmentNo());
+                    record.setMediaType(artifact.mediaType());
+                    record.setObjectKey(stored.objectKey());
+                    record.setUrl(stored.url());
+                    record.setThumbnailUrl(artifact.thumbnailUrl());
+                    record.setDuration(artifact.duration());
+                    record.setWidth(artifact.width());
+                    record.setHeight(artifact.height());
+                    record.setStatus(GenerationRecord.STATUS_ACTIVE);
+                    generationRecordRepository.save(record);
+                }
+                return true;
+            }));
+            if (!committed) {
+                log.warn("任务状态已变更，回滚已转存产物 taskId={}", taskId);
+                deleteStoredArtifacts(storedArtifacts);
             }
-        });
+        } catch (RuntimeException ex) {
+            deleteStoredArtifacts(storedArtifacts);
+            throw ex;
+        }
     }
 
-    /** 标记任务失败并在同一事务内退还预扣费用、写入退款流水。 */
+    private void deleteStoredArtifacts(List<StoredArtifact> storedArtifacts) {
+        for (StoredArtifact item : storedArtifacts) {
+            try {
+                artifactStorage.delete(item.stored().objectKey());
+            } catch (RuntimeException cleanupError) {
+                log.warn("清理未落库产物失败 objectKey={}: {}", item.stored().objectKey(), cleanupError.getMessage());
+            }
+        }
+    }
+
+    private record StoredArtifact(GeneratedArtifact artifact, StoredObject stored) {
+    }
+
+    /** 标记任务失败并在同一事务内退还预扣积分、写入退款流水。 */
     private void failTask(Long taskId, String errorMessage) {
         transactionTemplate.executeWithoutResult(tx -> {
             AiTask task = aiTaskRepository.findById(taskId).orElse(null);
@@ -200,8 +237,8 @@ public class TaskExecutionService {
                     taskId, TaskStatus.RUNNING, TaskStatus.FAILED, truncate(errorMessage, 500), LocalDateTime.now());
             if (updated == 1) {
                 balanceService.refund(task.getUserId(), "TASK-" + task.getId(), task.getCostAmount(),
-                        "生成任务失败，退还预扣费用");
-                log.info("生成任务失败已退费 taskId={} userId={} amount={}", taskId, task.getUserId(), task.getCostAmount());
+                        "生成任务失败，退还预扣积分");
+                log.info("生成任务失败已退积分 taskId={} userId={} points={}", taskId, task.getUserId(), task.getCostAmount());
             }
         });
     }

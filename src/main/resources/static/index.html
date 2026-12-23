@@ -64,8 +64,8 @@
         </div>
         <div class="user-area">
             <span id="userName" class="pill"></span>
-            <span class="balance">余额 <strong id="balanceValue">¥0.00</strong></span>
-            <button id="rechargeBtn" class="btn ghost small-btn">充值</button>
+            <span class="balance">积分 <strong id="balanceValue">0</strong></span>
+            <button id="rechargeBtn" class="btn ghost small-btn">充值积分</button>
             <button id="trashBtn" class="btn ghost small-btn">回收站</button>
             <button id="refreshBtn" class="btn ghost small-btn">刷新</button>
             <button id="logoutBtn" class="btn ghost small-btn">退出</button>
@@ -85,10 +85,10 @@
                     <select id="modelSelect"></select>
                 </label>
                 <label id="durationField" class="hidden">时长（秒）
-                    <input id="durationInput" type="number" min="2" max="120" value="5"/>
+                    <input id="durationInput" type="number" min="4" max="15" value="5"/>
                 </label>
                 <label id="segmentDurationField" class="hidden">分镜时长（秒）
-                    <input id="segmentDurationInput" type="number" min="2" max="30" value="5"/>
+                    <input id="segmentDurationInput" type="number" min="4" max="15" value="5"/>
                 </label>
                 <label>尺寸比例
                     <select id="aspectRatioSelect">
@@ -106,19 +106,20 @@
                           placeholder="描述你想生成的画面，例如：夜晚的赛博朋克城市街道，霓虹灯倒映在雨后的路面上"></textarea>
             </label>
             <div class="actions">
-                <button id="optimizeBtn" class="btn primary">优化提示词</button>
-                <span class="hint">先生成优化提示词，也可把结果粘回上方继续优化；确认满意后再扣费创建任务</span>
+                <button id="optimizeBtn" class="btn primary">AI优化提示词</button>
+                <button id="directGenerateBtn" type="button" class="btn ghost">直接生成</button>
+                <span class="hint">AI优化提示词按 <strong id="optimizeModelHint">kimi-k3.1-pro</strong> 实际 token 用量扣积分（输入 <span id="optimizeInputHint">1,950</span> / 输出 <span id="optimizeOutputHint">10,200</span> 积分每百万 tokens）；直接生成不消耗优化积分。优化结果可粘回上方继续优化，确认生成时再按模型扣减积分（充值比例 1 元 = <span id="pointsPerYuanHint">100</span> 积分）</span>
             </div>
 
             <div id="draftPanel" class="draft-panel hidden">
                 <div class="draft-head">
-                    <h3>优化后的提示词</h3>
+                    <h3>AI优化后的提示词</h3>
                     <span id="draftMeta" class="tag"></span>
                 </div>
                 <textarea id="optimizedText" rows="4"></textarea>
                 <div class="draft-actions">
                     <button id="keepEditBtn" type="button" class="btn ghost">继续修改</button>
-                    <button id="confirmBtn" type="button" class="btn primary">确认生成（预计 ¥<span id="estimatedCost">0.00</span>）</button>
+                    <button id="confirmBtn" type="button" class="btn primary">确认生成（预计消耗 <span id="estimatedCost">0</span> 积分）</button>
                 </div>
             </div>
         </section>
@@ -137,12 +138,13 @@
     <div id="rechargeModal" class="modal hidden">
         <div class="modal-card">
             <div class="modal-head">
-                <h2>余额充值</h2>
+                <h2>积分充值</h2>
                 <button id="closeRechargeBtn" type="button" class="icon-btn">×</button>
             </div>
             <form id="rechargeForm" class="recharge-form">
                 <label for="rechargeAmount">充值金额（元）</label>
                 <input id="rechargeAmount" type="number" min="0.01" step="0.01" value="50" required/>
+                <p class="hint">按 1 元 = <span id="pointsPerYuanModal">100</span> 积分换算，预计到账 <strong id="rechargePoints">5,000</strong> 积分</p>
                 <button type="submit" class="btn primary block">发起充值</button>
             </form>
             <div id="payResult" class="pay-result hidden"></div>

@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: ai-shell-platform
+  # 未显式指定 active profile 时默认加载 application-local.yml（提供本地 API Key，已 gitignore）；
+  # 生产通过 SPRING_PROFILES_ACTIVE=mysql 覆盖，不会加载 local
+  profiles:
+    default: local
   datasource:
     url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:aishell}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -49,30 +53,31 @@ app:
       query-path: /orders/{orderNo}
       timeout-seconds: 10
   ai:
-    # 生成模式开关：mock=本地模拟生成（免费）；live=真实调用千星模型网关（兼容旧值 ark）
-    provider: ${AI_PROVIDER:mock}
-    # 提示词优化单独开关：留空跟随 provider；设为 live 可只启用 AI 优化而生成仍用 mock
+    # 生成模式开关：live=真实调用千星模型网关（默认）；mock=本地模拟生成（免费，兼容旧值 ark）
+    provider: ${AI_PROVIDER:live}
+    # 提示词优化单独开关：留空跟随 provider；设为 mock 可只让优化走本地模拟
     optimizer-provider: ${AI_OPTIMIZER_PROVIDER:}
-    # 千星网关 API Key：本地可写在 application-local.yml，也可通过环境变量 AI_API_KEY 注入
+    # 千星网关 API Key：本地默认在 application-local.yml，也可通过环境变量 AI_API_KEY 注入
     api-key: ${AI_API_KEY:${ARK_API_KEY:}}
-    base-url: ${AI_BASE_URL:${ARK_BASE_URL:https://token.solar-clouds.com/ai/streamer/v1}}
+    base-url: ${AI_BASE_URL:${ARK_BASE_URL:https://token.soar.qjclouds.cn/laserStreamEr/00000000}}
     # 文本优化与漫剧模型（均取自千星模型广场已上线清单）
     text-model: ${AI_TEXT_MODEL:${ARK_TEXT_MODEL:kimi-k3.1-pro}}
     comic-model-id: ${AI_COMIC_MODEL_ID:${ARK_COMIC_MODEL_ID:doubao-seedance-2-5-260628}}
-    # OpenAI 兼容端点路径，网关路径有差异时可用环境变量覆盖
-    chat-path: ${AI_CHAT_PATH:/chat/completions}
-    image-path: ${AI_IMAGE_PATH:/images/generations}
-    video-path: ${AI_VIDEO_PATH:/contents/generations/tasks}
-    timeout-seconds: 60
+    # 千星官方路径：对话在 /v1，图片/视频生成在 /api/v3；可用环境变量覆盖
+    chat-path: ${AI_CHAT_PATH:/v1/chat/completions}
+    image-path: ${AI_IMAGE_PATH:/api/v3/images/generations}
+    video-path: ${AI_VIDEO_PATH:/api/v3/contents/generations/tasks}
+    # 文本模型超时 60s；图片/视频生成网关响应可能较慢，HTTP 读取超时放宽到 180s
+    timeout-seconds: 180
     task-timeout-seconds: 1800
     mock-poll-delay-ms: 1500
-    # 前端展示版本 → 千星网关真实模型ID
+    # 前端展示版本 → 千星网关真实模型ID（key 为 ModelCatalog 的 version 标识）
     models:
-      "[seedream-5.0]": doubao-seedream-5-0-pro-260628
-      "[seedream-5.5]": doubao-seedream-5-5-pro-260628
-      "[seedance-2.0]": doubao-seedance-2-0-260128
-      "[seedance-2.5]": doubao-seedance-2-5-260628
-      "[seedance-2.6]": doubao-seedance-2-5-flash-261115
+      seedream-5.0: dola-seedream-5-0-pro-260628
+      seedream-5.5: dola-seedream-5-0-pro-260628
+      seedance-2.0: doubao-seedance-2-0-260128
+      seedance-2.5: doubao-seedance-2-5-260628
+      seedance-2.6: doubao-seedance-2-5-flash-261115
   storage:
     # 开发兜底：本地磁盘存储；生产（application-mysql.yml）默认切到 S3 兼容对象存储
     provider: ${STORAGE_PROVIDER:local}
@@ -96,9 +101,21 @@ app:
     poll-interval-ms: 10000
     initial-delay-ms: 3000
   pricing:
-    image-cost: 2.0
-    video-per-second: 1.0
-    comic-per-second: 1.5
+    # 充值比例与消耗单价对齐字节跳动火山引擎「剧创」Seedance/Seedream 官方口径：1 元 = 100 积分
+    points-per-yuan: ${POINTS_PER_YUAN:100}
+    # AI 优化提示词按 kimi-k3.1-pro 实际 token 用量结算（星枢云 ¥19.50/¥102.00 每百万 tokens × 100 积分/元）
+    optimize-model: ${OPTIMIZE_MODEL:kimi-k3.1-pro}
+    optimize-input-points-per-million: ${OPTIMIZE_INPUT_POINTS_PER_MILLION:1950}
+    optimize-output-points-per-million: ${OPTIMIZE_OUTPUT_POINTS_PER_MILLION:10200}
+    # 图像生成（积分/张）：Seedream 5.0 Pro 1K=30，Seedream 5.5 1.5K=13
+    image-cost:
+      seedream-5.0: 30
+      seedream-5.5: 13
+    # 视频/漫剧生成（积分/秒，720P 无视频素材输入）：Seedance 2.0=150，2.5=227，2.5 flash=149
+    video-per-second:
+      seedance-2.0: 150
+      seedance-2.5: 227
+      seedance-2.6: 149
 
 logging:
   level:

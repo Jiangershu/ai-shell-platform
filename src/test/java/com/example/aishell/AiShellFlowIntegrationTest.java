@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.example.aishell.account.BalanceLedgerRepository;
 import com.example.aishell.account.UserAccountRepository;
 import com.example.aishell.common.HmacSignUtil;
+import com.example.aishell.model.PricingService;
 import com.example.aishell.prompt.PromptDraftRepository;
 import com.example.aishell.prompt.DraftStatus;
 import com.example.aishell.recharge.MockExternalRechargeClient;
@@ -67,6 +68,8 @@ class AiShellFlowIntegrationTest {
     private PromptDraftRepository promptDraftRepository;
     @Autowired
     private MockExternalRechargeClient mockExternalRechargeClient;
+    @Autowired
+    private PricingService pricingService;
 
     private final HttpClient httpClient = HttpClient.newHttpClient();
 
@@ -90,33 +93,21 @@ class AiShellFlowIntegrationTest {
         assertThat(get("/api/auth/me", null).status()).isEqualTo(401);
         assertThat(get("/api/tasks", "invalid-token").status()).isEqualTo(401);
 
-        // 2. 提示词优化：输出落库为 DRAFT
-        ApiResponse optimize = postJson("/api/prompt/optimize", token, mapOf(
+        // 2. 未充值时 AI 优化提示词因积分不足失败，不产生草稿与扣费
+        ApiResponse optimizeNoPoints = postJson("/api/prompt/optimize", token, mapOf(
                 "originText", "夜晚的赛博朋克城市街道，霓虹灯倒映在雨后的路面上",
                 "taskType", "IMAGE",
                 "modelVersion", "seedream-5.0"));
-        assertThat(optimize.status()).isEqualTo(200);
-        long draftA = optimize.body().path("draftId").asLong();
-        String optimizedTextA = optimize.body().path("optimizedText").asText();
-        assertThat(optimizedTextA).contains("赛博朋克城市街道");
-        assertThat(optimizedTextA).isNotEqualTo("夜晚的赛博朋克城市街道，霓虹灯倒映在雨后的路面上");
-        assertThat(optimize.body().path("status").asText()).isEqualTo("DRAFT");
-        assertThat(optimize.body().path("aspectRatio").asText()).isEqualTo("16:9");
-        assertThat(optimize.body().path("resolvedModelId").asText()).isEqualTo("doubao-seedream-5-0-pro-260628");
-        assertThat(optimize.body().path("estimatedCost").decimalValue()).isEqualByComparingTo("2.0000");
+        assertThat(optimizeNoPoints.status()).isEqualTo(400);
+        assertThat(optimizeNoPoints.body().path("error").asText()).contains("积分不足");
 
-        // 3. 余额不足时确认草稿失败，事务回滚后草稿仍可继续使用
-        ApiResponse confirmNoBalance = postJson("/api/prompt/confirm", token, mapOf("draftId", draftA));
-        assertThat(confirmNoBalance.status()).isEqualTo(400);
-        assertThat(confirmNoBalance.body().path("error").asText()).contains("余额不足");
-        assertThat(promptDraftRepository.findById(draftA).orElseThrow().getStatus()).isEqualTo(DraftStatus.DRAFT);
-
-        // 4. 发起充值，外部回调入账，重复回调幂等
+        // 3. 发起充值，外部回调入账，重复回调幂等（1 元 = 100 积分）
         ApiResponse recharge = postJson("/api/recharge/create", token, mapOf("amount", 20));
         assertThat(recharge.status()).isEqualTo(200);
         String orderNo = recharge.body().path("orderNo").asText();
         assertThat(recharge.body().path("status").asInt()).isZero();
         assertThat(recharge.body().path("payUrl").asText()).contains("/api/mock-pay/confirm?orderNo=" + orderNo);
+        assertThat(recharge.body().path("points").decimalValue()).isEqualByComparingTo("2000.00");
 
         ApiResponse notifyFirst = postForm("/api/pay/notify/external", null,
                 signedNotify(orderNo, "TRADE-ALICE-1", "20.00", "SUCCESS"));
@@ -126,7 +117,7 @@ class AiShellFlowIntegrationTest {
         ApiResponse notifyDuplicate = postForm("/api/pay/notify/external", null,
                 signedNotify(orderNo, "TRADE-ALICE-1", "20.00", "SUCCESS"));
         assertThat(notifyDuplicate.raw()).isEqualTo("SUCCESS");
-        assertThat(currentBalance("alice01")).isEqualByComparingTo("20.0000");
+        assertThat(currentBalance("alice01")).isEqualByComparingTo("2000.0000");
         assertThat(rechargeOrderRepository.findByOrderNo(orderNo).orElseThrow().getStatus())
                 .isEqualTo(1);
         assertThat(rechargeNotifyLogRepository.findByOrderNoOrderByCreatedAtDesc(orderNo))
@@ -140,13 +131,13 @@ class AiShellFlowIntegrationTest {
         ApiResponse mismatch = postForm("/api/pay/notify/external", null,
                 signedNotify(orderNo2, "TRADE-ALICE-2", "9.99", "SUCCESS"));
         assertThat(mismatch.raw()).isEqualTo("FAIL");
-        assertThat(currentBalance("alice01")).isEqualByComparingTo("20.0000");
+        assertThat(currentBalance("alice01")).isEqualByComparingTo("2000.0000");
         assertThat(rechargeNotifyLogRepository.findByOrderNoOrderByCreatedAtDesc(orderNo2))
                 .anyMatch(log -> "AMOUNT_MISMATCH".equals(log.getProcessResult()));
 
         mockExternalRechargeClient.simulatePaid(orderNo2, new BigDecimal("10.00"), "TRADE-ALICE-COMP");
         assertThat(rechargeService.compensatePendingOrders()).isEqualTo(1);
-        assertThat(currentBalance("alice01")).isEqualByComparingTo("30.0000");
+        assertThat(currentBalance("alice01")).isEqualByComparingTo("3000.0000");
         assertThat(rechargeOrderRepository.findByOrderNo(orderNo2).orElseThrow().getStatus()).isEqualTo(1);
         assertThat(rechargeOrderRepository.findByOrderNo(orderNo2).orElseThrow().getSyncStatus()).isEqualTo(1);
         assertThat(balanceLedgerRepository.findByUserIdAndOrderNoOrderByCreatedAtDesc(
@@ -158,12 +149,34 @@ class AiShellFlowIntegrationTest {
         assertThat(orders.status()).isEqualTo(200);
         assertThat(orders.body().path("total").asLong()).isEqualTo(2);
 
-        // 6. 继续修改提示词：旧草稿 SUPERSEDED，确认新草稿创建 QUEUED 任务并预扣费用
+        // 4. AI 优化提示词：按 kimi-k3.1-pro 实际 token 用量扣积分，输出落库为 DRAFT
+        ApiResponse optimize = postJson("/api/prompt/optimize", token, mapOf(
+                "originText", "夜晚的赛博朋克城市街道，霓虹灯倒映在雨后的路面上",
+                "taskType", "IMAGE",
+                "modelVersion", "seedream-5.0"));
+        assertThat(optimize.status()).isEqualTo(200);
+        long draftA = optimize.body().path("draftId").asLong();
+        String optimizedTextA = optimize.body().path("optimizedText").asText();
+        assertThat(optimizedTextA).contains("赛博朋克城市街道");
+        assertThat(optimizedTextA).isNotEqualTo("夜晚的赛博朋克城市街道，霓虹灯倒映在雨后的路面上");
+        assertThat(optimize.body().path("status").asText()).isEqualTo("DRAFT");
+        assertThat(optimize.body().path("aspectRatio").asText()).isEqualTo("16:9");
+        assertThat(optimize.body().path("resolvedModelId").asText()).isEqualTo("dola-seedream-5-0-pro-260628");
+        BigDecimal optimizeCostA = optimizeCostOf(optimize.body());
+        assertThat(optimize.body().path("balanceAfter").decimalValue())
+                .isEqualByComparingTo(new BigDecimal("3000.00").subtract(optimizeCostA));
+        assertThat(optimize.body().path("estimatedCost").decimalValue()).isEqualByComparingTo("30.00");
+
+        // 6. 继续修改提示词：旧草稿 SUPERSEDED，确认新草稿创建 QUEUED 任务并预扣积分
         ApiResponse optimizeAgain = postJson("/api/prompt/optimize", token, mapOf(
                 "originText", "一只戴着宇航头盔的橘猫漂浮在星空中",
                 "taskType", "IMAGE",
                 "modelVersion", "seedream-5.5"));
         assertThat(optimizeAgain.status()).isEqualTo(200);
+        assertThat(optimizeAgain.body().path("estimatedCost").decimalValue()).isEqualByComparingTo("13.00");
+        BigDecimal optimizeCostB = optimizeCostOf(optimizeAgain.body());
+        BigDecimal balanceAfterTwoOptimizes = new BigDecimal("3000.00").subtract(optimizeCostA).subtract(optimizeCostB);
+        assertThat(optimizeAgain.body().path("balanceAfter").decimalValue()).isEqualByComparingTo(balanceAfterTwoOptimizes);
         long draftB = optimizeAgain.body().path("draftId").asLong();
         assertThat(promptDraftRepository.findById(draftA).orElseThrow().getStatus()).isEqualTo(DraftStatus.SUPERSEDED);
         assertThat(postJson("/api/prompt/confirm", token, mapOf("draftId", draftA)).status()).isEqualTo(400);
@@ -172,8 +185,9 @@ class AiShellFlowIntegrationTest {
         assertThat(confirm.status()).isEqualTo(200);
         long taskId = confirm.body().path("taskId").asLong();
         assertThat(confirm.body().path("status").asText()).isEqualTo("QUEUED");
-        assertThat(confirm.body().path("costAmount").decimalValue()).isEqualByComparingTo("2.0000");
-        assertThat(confirm.body().path("balance").decimalValue()).isEqualByComparingTo("28.0000");
+        assertThat(confirm.body().path("costAmount").decimalValue()).isEqualByComparingTo("13.0000");
+        assertThat(confirm.body().path("balance").decimalValue())
+                .isEqualByComparingTo(balanceAfterTwoOptimizes.subtract(new BigDecimal("13.00")));
         assertThat(promptDraftRepository.findById(draftB).orElseThrow().getStatus()).isEqualTo(DraftStatus.CONFIRMED);
         // 重复确认被拒绝
         assertThat(postJson("/api/prompt/confirm", token, mapOf("draftId", draftB)).status()).isEqualTo(400);
@@ -181,8 +195,8 @@ class AiShellFlowIntegrationTest {
         AiTask queuedTask = aiTaskRepository.findById(taskId).orElseThrow();
         assertThat(queuedTask.getStatus()).isEqualTo(TaskStatus.QUEUED);
         assertThat(queuedTask.getModelVersion()).isEqualTo("seedream-5.5");
-        assertThat(queuedTask.getModelId()).isEqualTo("doubao-seedream-5-5-pro-260628");
-        assertThat(queuedTask.getCostAmount()).isEqualByComparingTo("2.0000");
+        assertThat(queuedTask.getModelId()).isEqualTo("dola-seedream-5-0-pro-260628");
+        assertThat(queuedTask.getCostAmount()).isEqualByComparingTo("13.0000");
 
         // 7. 异步执行器：提交 → 轮询 → 产物转存对象存储 → 写 generation_record
         taskExecutionService.dispatchQueued();
@@ -194,7 +208,8 @@ class AiShellFlowIntegrationTest {
         AiTask doneTask = aiTaskRepository.findById(taskId).orElseThrow();
         assertThat(doneTask.getStatus()).isEqualTo(TaskStatus.SUCCEEDED);
         assertThat(doneTask.getFinishedAt()).isNotNull();
-        assertThat(currentBalance("alice01")).isEqualByComparingTo("28.0000");
+        assertThat(currentBalance("alice01"))
+                .isEqualByComparingTo(balanceAfterTwoOptimizes.subtract(new BigDecimal("13.00")));
 
         ApiResponse taskDetail = get("/api/tasks/" + taskId, token);
         assertThat(taskDetail.status()).isEqualTo(200);
@@ -431,14 +446,19 @@ class AiShellFlowIntegrationTest {
         assertThat(optimize.status()).isEqualTo(200);
         assertThat(optimize.body().path("resolvedModelId").asText()).isEqualTo("doubao-seedance-2-5-260628");
         assertThat(optimize.body().path("segmentCount").asInt()).isEqualTo(3);
-        assertThat(optimize.body().path("estimatedCost").decimalValue()).isEqualByComparingTo("22.5000");
+        // Seedance 2.5 720P = 227 积分/秒 × 15 秒 = 3405 积分；AI优化提示词按 kimi-k3.1-pro token 用量扣积分
+        assertThat(optimize.body().path("estimatedCost").decimalValue()).isEqualByComparingTo("3405.00");
+        BigDecimal comicOptimizeCost = optimizeCostOf(optimize.body());
+        assertThat(optimize.body().path("balanceAfter").decimalValue())
+                .isEqualByComparingTo(new BigDecimal("5000.00").subtract(comicOptimizeCost));
 
         long draftId = optimize.body().path("draftId").asLong();
         ApiResponse confirm = postJson("/api/prompt/confirm", token, mapOf("draftId", draftId, "segmentDuration", 5));
         assertThat(confirm.status()).isEqualTo(200);
         long taskId = confirm.body().path("taskId").asLong();
         assertThat(confirm.body().path("modelId").asText()).isEqualTo("doubao-seedance-2-5-260628");
-        assertThat(confirm.body().path("balance").decimalValue()).isEqualByComparingTo("27.5000");
+        assertThat(confirm.body().path("balance").decimalValue())
+                .isEqualByComparingTo(new BigDecimal("5000.00").subtract(comicOptimizeCost).subtract(new BigDecimal("3405.00")));
 
         taskExecutionService.dispatchQueued();
         taskExecutionService.pollRunning();
@@ -472,8 +492,11 @@ class AiShellFlowIntegrationTest {
         ApiResponse confirm = postJson("/api/prompt/confirm", token, mapOf("draftId", draftId));
         assertThat(confirm.status()).isEqualTo(200);
         long taskId = confirm.body().path("taskId").asLong();
-        assertThat(confirm.body().path("costAmount").decimalValue()).isEqualByComparingTo("6.0000");
-        assertThat(confirm.body().path("balance").decimalValue()).isEqualByComparingTo("4.0000");
+        // Seedance 2.6（2.5 flash 720P）= 149 积分/秒 × 6 秒 = 894 积分；AI优化提示词按 token 用量扣积分
+        BigDecimal refundOptimizeCost = optimizeCostOf(optimize.body());
+        assertThat(confirm.body().path("costAmount").decimalValue()).isEqualByComparingTo("894.0000");
+        assertThat(confirm.body().path("balance").decimalValue())
+                .isEqualByComparingTo(new BigDecimal("1000.00").subtract(refundOptimizeCost).subtract(new BigDecimal("894.00")));
 
         taskExecutionService.dispatchQueued();
         AiTask running = aiTaskRepository.findById(taskId).orElseThrow();
@@ -486,8 +509,9 @@ class AiShellFlowIntegrationTest {
         AiTask failed = aiTaskRepository.findById(taskId).orElseThrow();
         assertThat(failed.getStatus()).isEqualTo(TaskStatus.FAILED);
         assertThat(failed.getErrorMessage()).contains("超时");
+        // 退还任务预扣的 894 积分，AI优化提示词消耗的积分为已发生成本不退还
         assertThat(userAccountRepository.findById(userId).orElseThrow().getBalance())
-                .isEqualByComparingTo("10.0000");
+                .isEqualByComparingTo(new BigDecimal("1000.00").subtract(refundOptimizeCost));
         assertThat(balanceLedgerRepository.findByUserIdAndOrderNoOrderByCreatedAtDesc(userId, "TASK-" + taskId))
                 .extracting(ledger -> ledger.getBizType())
                 .containsExactly("REFUND", "CONSUME");
@@ -659,10 +683,127 @@ class AiShellFlowIntegrationTest {
         assertThat(cashier.raw()).contains("模拟支付成功").contains("MOCK_PAY_DONE");
         assertThat(cashier.raw()).contains("status: 'SUCCESS'");
         assertThat(get("/api/auth/me", token).body().path("balance").decimalValue())
-                .isEqualByComparingTo("20.00");
+                .isEqualByComparingTo("2000.00");
+    }
+
+    @Test
+    void directGenerateCreatesTaskWithoutOptimizingPrompt() throws Exception {
+        String token = registerAndLogin("directuser", "Passw0rd!");
+        long userId = get("/api/auth/me", token).body().path("id").asLong();
+        rechargeViaNotify(userId, token, "30", "DIRECTTRADE001");
+
+        String text = "平安夜，圣诞节，暖色烛光与飘雪";
+        ApiResponse direct = postJson("/api/prompt/direct", token, mapOf(
+                "originText", text,
+                "taskType", "IMAGE",
+                "modelVersion", "seedream-5.0",
+                "aspectRatio", "9:16"));
+        assertThat(direct.status()).isEqualTo(200);
+        long taskId = direct.body().path("taskId").asLong();
+        BigDecimal cost = direct.body().path("costAmount").decimalValue();
+        AiTask task = aiTaskRepository.findById(taskId).orElseThrow();
+        assertThat(task.getPrompt()).isEqualTo(text);
+        assertThat(task.getAspectRatio()).isEqualTo("9:16");
+        assertThat(task.getStatus()).isEqualTo(TaskStatus.QUEUED);
+        assertThat(task.getCostAmount()).isEqualByComparingTo(cost);
+        assertThat(promptDraftRepository.findById(task.getDraftId()).orElseThrow().getStatus())
+                .isEqualTo(DraftStatus.CONFIRMED);
+        assertThat(currentBalance("directuser")).isEqualByComparingTo(new BigDecimal("3000.00").subtract(cost));
+
+        // 非法比例与空描述必须拒绝，且不扣费
+        assertThat(postJson("/api/prompt/direct", token, mapOf(
+                "originText", text, "taskType", "IMAGE", "modelVersion", "seedream-5.0", "aspectRatio", "7:3")
+        ).status()).isEqualTo(400);
+        assertThat(postJson("/api/prompt/direct", token, mapOf(
+                "originText", "   ", "taskType", "IMAGE", "modelVersion", "seedream-5.0")
+        ).status()).isEqualTo(400);
+        assertThat(currentBalance("directuser")).isEqualByComparingTo(new BigDecimal("3000.00").subtract(cost));
+    }
+
+    @Test
+    void durationLimitsPreventOversizedGeneration() throws Exception {
+        String token = registerAndLogin("durationuser", "Passw0rd!");
+        Map<String, Object> base = mapOf("originText", "雨夜霓虹街道", "taskType", "VIDEO",
+                "aspectRatio", "16:9");
+
+        Map<String, Object> video20 = new LinkedHashMap<>(base);
+        video20.put("modelVersion", "seedance-2.0");
+        video20.put("duration", 20);
+        ApiResponse tooLongFor20 = postJson("/api/prompt/direct", token, video20);
+        assertThat(tooLongFor20.status()).isEqualTo(400);
+        assertThat(tooLongFor20.raw()).contains("4-15");
+
+        Map<String, Object> video31 = new LinkedHashMap<>(base);
+        video31.put("modelVersion", "seedance-2.5");
+        video31.put("duration", 31);
+        ApiResponse tooLongFor25 = postJson("/api/prompt/direct", token, video31);
+        assertThat(tooLongFor25.status()).isEqualTo(400);
+        assertThat(tooLongFor25.raw()).contains("4-30");
+
+        Map<String, Object> comic = new LinkedHashMap<>(base);
+        comic.put("taskType", "COMIC");
+        comic.put("modelVersion", "seedance-2.0");
+        comic.put("duration", 61);
+        comic.put("segmentDuration", 5);
+        ApiResponse comicTooLong = postJson("/api/prompt/direct", token, comic);
+        assertThat(comicTooLong.status()).isEqualTo(400);
+        assertThat(comicTooLong.raw()).contains("5-60");
+
+        comic.put("duration", 20);
+        comic.put("segmentDuration", 20);
+        ApiResponse comicBadSegment = postJson("/api/prompt/direct", token, comic);
+        assertThat(comicBadSegment.status()).isEqualTo(400);
+        assertThat(comicBadSegment.raw()).contains("4-15");
+    }
+
+    @Test
+    void pointsRatioAndOptimizeCostFollowModelUsage() throws Exception {
+        ApiResponse pricing = get("/api/pricing", null);
+        assertThat(pricing.status()).isEqualTo(200);
+        assertThat(pricing.body().path("pointsPerYuan").decimalValue()).isEqualByComparingTo("100");
+        assertThat(pricing.body().path("optimizeModel").asText()).isEqualTo("kimi-k3.1-pro");
+        assertThat(pricing.body().path("optimizeInputPointsPerMillion").decimalValue())
+                .isEqualByComparingTo("1950");
+        assertThat(pricing.body().path("optimizeOutputPointsPerMillion").decimalValue())
+                .isEqualByComparingTo("10200");
+        assertThat(pricing.body().path("videoPerSecond").path("seedance-2.0").decimalValue())
+                .isEqualByComparingTo("150");
+        assertThat(pricing.body().path("imageCost").path("seedream-5.0").decimalValue())
+                .isEqualByComparingTo("30");
+
+        String token = registerAndLogin("pointsuser", "Passw0rd!");
+        long userId = get("/api/auth/me", token).body().path("id").asLong();
+        rechargeViaNotify(userId, token, "1.00", "TRADE-POINTS-1");
+        assertThat(currentBalance("pointsuser")).isEqualByComparingTo("100.0000");
+
+        ApiResponse optimize = postJson("/api/prompt/optimize", token, mapOf(
+                "originText", "雨夜霓虹街道", "taskType", "VIDEO",
+                "modelVersion", "seedance-2.0", "duration", 5));
+        assertThat(optimize.status()).isEqualTo(200);
+        BigDecimal expectedOptimizeCost = optimizeCostOf(optimize.body());
+        assertThat(expectedOptimizeCost).isGreaterThan(BigDecimal.ZERO);
+        assertThat(optimize.body().path("balanceAfter").decimalValue())
+                .isEqualByComparingTo(new BigDecimal("100.00").subtract(expectedOptimizeCost));
+        // Seedance 2.0 720P = 150 积分/秒 × 5 秒
+        assertThat(optimize.body().path("estimatedCost").decimalValue()).isEqualByComparingTo("750.00");
+        assertThat(balanceLedgerRepository.findByUserIdAndOrderNoOrderByCreatedAtDesc(
+                userId, "OPT-" + optimize.body().path("draftId").asLong()))
+                .singleElement()
+                .satisfies(ledger -> {
+                    assertThat(ledger.getBizType()).isEqualTo("CONSUME");
+                    assertThat(ledger.getChangeAmount()).isEqualByComparingTo(expectedOptimizeCost.negate());
+                    assertThat(ledger.getRemark()).contains("AI优化提示词", "kimi-k3.1-pro", "tokens");
+                });
     }
 
     /* ---------------- 测试辅助 ---------------- */
+
+    private BigDecimal optimizeCostOf(JsonNode body) {
+        BigDecimal expected = pricingService.optimizeCost(
+                body.path("promptTokens").asLong(), body.path("completionTokens").asLong());
+        assertThat(body.path("optimizeCost").decimalValue()).isEqualByComparingTo(expected);
+        return expected;
+    }
 
     private String registerAndLogin(String username, String password) throws Exception {
         assertThat(postJson("/api/auth/register", null, mapOf("username", username, "password", password)).status())

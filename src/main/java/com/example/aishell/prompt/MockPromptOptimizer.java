@@ -26,7 +26,7 @@ public class MockPromptOptimizer implements PromptOptimizer {
                     "电影级光影氛围", "细节丰富", "适合分镜视频生成"));
 
     @Override
-    public String optimize(String originText, TaskType taskType, ModelSpec spec) {
+    public OptimizedPrompt optimize(String originText, TaskType taskType, ModelSpec spec) {
         List<String> phrases = new ArrayList<>(PromptTextNormalizer.split(originText));
         Set<String> seen = new LinkedHashSet<>();
         List<String> result = new ArrayList<>();
@@ -40,6 +40,9 @@ public class MockPromptOptimizer implements PromptOptimizer {
                 result.add(enhancement);
             }
         }
-        return String.join("，", result);
+        String optimized = String.join("，", result);
+        long promptTokens = TokenEstimator.estimate(originText) + 120;
+        long completionTokens = TokenEstimator.estimate(optimized);
+        return new OptimizedPrompt(optimized, promptTokens, completionTokens);
     }
 }

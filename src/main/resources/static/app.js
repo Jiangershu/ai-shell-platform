@@ -13,6 +13,12 @@
         pageSize: 6,
         totalPages: 0,
         tasks: [],
+        pricing: {
+            pointsPerYuan: 100,
+            optimizeModel: 'kimi-k3.1-pro',
+            optimizeInputPointsPerMillion: 1950,
+            optimizeOutputPointsPerMillion: 10200
+        },
         polling: null
     };
 
@@ -40,6 +46,45 @@
     function formatMoney(value) {
         const num = Number(value || 0);
         return num.toFixed(2);
+    }
+
+    function formatPoints(value) {
+        const num = Number(value || 0);
+        return num.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+    }
+
+    function applyPricing(pricing) {
+        if (!pricing) {
+            return;
+        }
+        state.pricing = {
+            pointsPerYuan: Number(pricing.pointsPerYuan || 100),
+            optimizeModel: pricing.optimizeModel || 'kimi-k3.1-pro',
+            optimizeInputPointsPerMillion: Number(pricing.optimizeInputPointsPerMillion || 1950),
+            optimizeOutputPointsPerMillion: Number(pricing.optimizeOutputPointsPerMillion || 10200)
+        };
+        $('optimizeModelHint').textContent = state.pricing.optimizeModel;
+        $('optimizeInputHint').textContent = formatPoints(state.pricing.optimizeInputPointsPerMillion);
+        $('optimizeOutputHint').textContent = formatPoints(state.pricing.optimizeOutputPointsPerMillion);
+        $('pointsPerYuanHint').textContent = formatPoints(state.pricing.pointsPerYuan);
+        $('pointsPerYuanModal').textContent = formatPoints(state.pricing.pointsPerYuan);
+        updateRechargePoints();
+    }
+
+    function updateRechargePoints() {
+        const amount = Number($('rechargeAmount').value);
+        const points = Number.isFinite(amount) && amount > 0
+            ? amount * state.pricing.pointsPerYuan
+            : 0;
+        $('rechargePoints').textContent = formatPoints(points);
+    }
+
+    async function loadPricing() {
+        try {
+            applyPricing(await api('/api/pricing'));
+        } catch (error) {
+            console.error(error);
+        }
     }
 
     let toastTimer = null;
@@ -217,7 +262,7 @@
     function applyUser(user) {
         state.user = user;
         $('userName').textContent = user.username;
-        $('balanceValue').textContent = '¥' + formatMoney(user.balance);
+        $('balanceValue').textContent = formatPoints(user.balance);
     }
 
     async function refreshMe(silent = false) {
@@ -267,6 +312,57 @@
         select.innerHTML = options.map((m) =>
             `<option value="${escapeHtml(m.version)}">${escapeHtml(m.displayName)}</option>`
         ).join('');
+        syncDurationLimits();
+    }
+
+    /** 按时长约束生成量，避免单个任务产出过多/过大的视频文件。 */
+    function syncDurationLimits() {
+        const durationInput = $('durationInput');
+        const segmentInput = $('segmentDurationInput');
+        if (state.taskType === 'VIDEO') {
+            const version = $('modelSelect').value;
+            const max = version === 'seedance-2.0' ? 15 : 30;
+            durationInput.min = '4';
+            durationInput.max = String(max);
+            if (!durationInput.value || Number(durationInput.value) > max) {
+                durationInput.value = String(max);
+            }
+        } else if (state.taskType === 'COMIC') {
+            durationInput.min = '5';
+            durationInput.max = '60';
+            if (!durationInput.value || Number(durationInput.value) > 60) {
+                durationInput.value = '60';
+            }
+            segmentInput.min = '4';
+            segmentInput.max = '15';
+        }
+    }
+
+    function validateDuration() {
+        if (state.taskType === 'IMAGE') {
+            return true;
+        }
+        syncDurationLimits();
+        const durationInput = $('durationInput');
+        const duration = Number(durationInput.value);
+        const min = Number(durationInput.min);
+        const max = Number(durationInput.max);
+        if (!Number.isFinite(duration) || duration < min || duration > max) {
+            toast(`生成时长需在 ${min}-${max} 秒之间（限制时长可避免生成过大的文件）`, true);
+            return false;
+        }
+        if (state.taskType === 'COMIC') {
+            const segment = Number($('segmentDurationInput').value);
+            if (!Number.isFinite(segment) || segment < 4 || segment > 15) {
+                toast('分镜时长需在 4-15 秒之间', true);
+                return false;
+            }
+            if (Math.ceil(duration / segment) > 8) {
+                toast('分镜数量不能超过 8 个，请调整总时长或分镜时长', true);
+                return false;
+            }
+        }
+        return true;
     }
 
     function switchTaskType(taskType) {
@@ -277,26 +373,19 @@
             btn.classList.toggle('active', btn.dataset.taskType === taskType);
         });
         renderModelOptions();
-        const durationField = $('durationField');
-        const segmentField = $('segmentDurationField');
-        durationField.classList.toggle('hidden', taskType === 'IMAGE');
-        segmentField.classList.toggle('hidden', taskType !== 'COMIC');
-        const durationInput = $('durationInput');
-        if (taskType === 'VIDEO') {
-            durationInput.min = '2';
-            durationInput.max = '120';
-            durationInput.value = '5';
-        } else if (taskType === 'COMIC') {
-            durationInput.min = '5';
-            durationInput.max = '600';
-            durationInput.value = '15';
-        }
+        $('durationField').classList.toggle('hidden', taskType === 'IMAGE');
+        $('segmentDurationField').classList.toggle('hidden', taskType !== 'COMIC');
+        $('durationInput').value = taskType === 'COMIC' ? '15' : '5';
+        syncDurationLimits();
     }
 
     async function optimizePrompt() {
         const originText = $('originText').value.trim();
         if (!originText) {
             toast('请先输入原始文字描述', true);
+            return;
+        }
+        if (!validateDuration()) {
             return;
         }
         const btn = $('optimizeBtn');
@@ -324,8 +413,13 @@
                 meta += ' · ' + resp.duration + ' 秒';
             }
             $('draftMeta').textContent = meta;
-            $('estimatedCost').textContent = formatMoney(resp.estimatedCost);
+            $('estimatedCost').textContent = formatPoints(resp.estimatedCost);
             $('draftPanel').classList.remove('hidden');
+            if (resp.balanceAfter !== undefined) {
+                $('balanceValue').textContent = formatPoints(resp.balanceAfter);
+            }
+            toast('AI优化提示词已消耗 ' + formatPoints(resp.optimizeCost) + ' 积分（输入 '
+                + formatPoints(resp.promptTokens) + ' / 输出 ' + formatPoints(resp.completionTokens) + ' tokens）');
         } catch (error) {
             toast(error.message, true);
         } finally {
@@ -353,9 +447,48 @@
             state.draft = null;
             $('draftPanel').classList.add('hidden');
             if (resp.balance !== undefined) {
-                $('balanceValue').textContent = '¥' + formatMoney(resp.balance);
+                $('balanceValue').textContent = formatPoints(resp.balance);
             }
-            toast('任务 #' + resp.taskId + ' 已创建，预扣 ¥' + formatMoney(resp.costAmount));
+            toast('任务 #' + resp.taskId + ' 已创建，预扣 ' + formatPoints(resp.costAmount) + ' 积分');
+            await loadTasks(true);
+        } catch (error) {
+            toast(error.message, true);
+        } finally {
+            setBusy(btn, false);
+        }
+    }
+
+    async function directGenerate() {
+        const originText = $('originText').value.trim();
+        if (!originText) {
+            toast('请先输入原始文字描述', true);
+            return;
+        }
+        if (!validateDuration()) {
+            return;
+        }
+        const btn = $('directGenerateBtn');
+        const duration = state.taskType === 'IMAGE' ? null : Number($('durationInput').value);
+        const segmentDuration = state.taskType === 'COMIC' ? Number($('segmentDurationInput').value) : null;
+        setBusy(btn, true, '创建任务中…');
+        try {
+            const resp = await api('/api/prompt/direct', {
+                method: 'POST',
+                body: {
+                    originText,
+                    taskType: state.taskType,
+                    modelVersion: $('modelSelect').value,
+                    duration,
+                    segmentDuration,
+                    aspectRatio: $('aspectRatioSelect').value
+                }
+            });
+            state.draft = null;
+            $('draftPanel').classList.add('hidden');
+            if (resp.balance !== undefined) {
+                $('balanceValue').textContent = formatPoints(resp.balance);
+            }
+            toast('任务 #' + resp.taskId + ' 已创建，预扣 ' + formatPoints(resp.costAmount) + ' 积分');
             await loadTasks(true);
         } catch (error) {
             toast(error.message, true);
@@ -424,7 +557,7 @@
                     <div class="task-meta">
                         <span>#${task.id}</span>
                         ${task.aspectRatio ? `<span>${escapeHtml(task.aspectRatio)}</span>` : ''}
-                        <span>费用 ¥${formatMoney(task.costAmount)}</span>
+                        <span>消耗 ${formatPoints(task.costAmount)} 积分</span>
                         <span>${formatTime(task.createdAt)}</span>
                         <button type="button" class="link-btn danger task-delete"
                                 data-task-id="${task.id}">删除任务</button>
@@ -648,7 +781,7 @@
                 return `
                     <div class="order-item">
                         <div class="order-main">
-                            <span>¥${formatMoney(order.amount)} <span class="badge status-${order.status}">${escapeHtml(order.statusText)}</span></span>
+                            <span>¥${formatMoney(order.amount)} → ${formatPoints(order.points)} 积分 <span class="badge status-${order.status}">${escapeHtml(order.statusText)}</span></span>
                             <span class="order-no">${escapeHtml(order.orderNo)} · ${formatTime(order.createdAt)}</span>
                         </div>
                         ${action}
@@ -675,9 +808,9 @@
             });
             const panel = $('payResult');
             panel.classList.remove('hidden');
-            panel.innerHTML = `订单 ${escapeHtml(order.orderNo)} 已创建，金额 ¥${formatMoney(order.amount)}。
+            panel.innerHTML = `订单 ${escapeHtml(order.orderNo)} 已创建，支付 ¥${formatMoney(order.amount)}，到账 ${formatPoints(order.points)} 积分。
                 <button type="button" class="link-btn cashier-pay" data-pay-url="${escapeHtml(order.payUrl)}">前往收银台完成支付</button>
-                <br/>将在当前页面打开收银台，支付完成后自动返回主页面并刷新余额。`;
+                <br/>将在当前页面打开收银台，支付完成后自动返回主页面并刷新积分。`;
             await loadOrders();
         } catch (error) {
             toast(error.message, true);
@@ -718,7 +851,9 @@
         document.querySelectorAll('.seg-btn').forEach((btn) => {
             btn.addEventListener('click', () => switchTaskType(btn.dataset.taskType));
         });
+        $('modelSelect').addEventListener('change', syncDurationLimits);
         $('optimizeBtn').addEventListener('click', optimizePrompt);
+        $('directGenerateBtn').addEventListener('click', directGenerate);
         $('keepEditBtn').addEventListener('click', () => {
             $('originText').focus();
             toast('可修改原始描述或把优化结果粘回上方重新优化，也可直接编辑下方结果');
@@ -755,10 +890,11 @@
             if (event.origin !== location.origin || !event.data || event.data.type !== 'MOCK_PAY_DONE') {
                 return;
             }
-            toast(event.data.status === 'SUCCESS' ? '支付成功，余额已更新' : '支付未完成');
+            toast(event.data.status === 'SUCCESS' ? '支付成功，积分已到账' : '支付未完成');
             await closeCashier();
         });
         $('rechargeForm').addEventListener('submit', handleRecharge);
+        $('rechargeAmount').addEventListener('input', updateRechargePoints);
 
         $('trashBtn').addEventListener('click', openTrash);
         $('closeTrashBtn').addEventListener('click', () => $('trashModal').classList.add('hidden'));
@@ -813,6 +949,7 @@
 
     async function init() {
         bindEvents();
+        await loadPricing();
         await loadModels();
         switchTaskType('IMAGE');
         if (state.token) {

@@ -8,6 +8,7 @@ public record RechargeOrderView(
         String orderNo,
         String externalOrderNo,
         BigDecimal amount,
+        BigDecimal points,
         String channel,
         String payUrl,
         int status,

@@ -4,6 +4,7 @@ import com.example.aishell.account.BalanceService;
 import com.example.aishell.common.BusinessException;
 import com.example.aishell.common.PageResponse;
 import com.example.aishell.config.RechargeProperties;
+import com.example.aishell.model.PricingService;
 import com.example.aishell.recharge.ExternalRechargeClient.CreateOrderRequest;
 import com.example.aishell.recharge.ExternalRechargeClient.CreateOrderResponse;
 import com.example.aishell.recharge.ExternalRechargeClient.QueryOrderResponse;
@@ -40,6 +41,7 @@ public class RechargeService {
     private final ExternalRechargeClient externalRechargeClient;
     private final RechargeProperties properties;
     private final BalanceService balanceService;
+    private final PricingService pricingService;
     private final TransactionTemplate transactionTemplate;
 
     public RechargeService(RechargeOrderRepository orderRepository,
@@ -47,12 +49,14 @@ public class RechargeService {
                            ExternalRechargeClient externalRechargeClient,
                            RechargeProperties properties,
                            BalanceService balanceService,
+                           PricingService pricingService,
                            TransactionTemplate transactionTemplate) {
         this.orderRepository = orderRepository;
         this.notifyLogRepository = notifyLogRepository;
         this.externalRechargeClient = externalRechargeClient;
         this.properties = properties;
         this.balanceService = balanceService;
+        this.pricingService = pricingService;
         this.transactionTemplate = transactionTemplate;
     }
 
@@ -100,7 +104,7 @@ public class RechargeService {
         int safeSize = Math.min(50, Math.max(1, size));
         Page<RechargeOrder> orders = orderRepository.findByUserIdOrderByCreatedAtDesc(
                 userId, PageRequest.of(safePage, safeSize));
-        return PageResponse.of(orders, RechargeService::toView);
+        return PageResponse.of(orders, this::toView);
     }
 
     /**
@@ -234,12 +238,13 @@ public class RechargeService {
         return synced;
     }
 
-    public static RechargeOrderView toView(RechargeOrder order) {
+    public RechargeOrderView toView(RechargeOrder order) {
         return new RechargeOrderView(
                 order.getId(),
                 order.getOrderNo(),
                 order.getExternalOrderNo(),
                 order.getAmount(),
+                pricingService.toPoints(order.getAmount()),
                 order.getChannel(),
                 order.getPayUrl(),
                 order.getStatus() == null ? 0 : order.getStatus(),

@@ -25,6 +25,7 @@ public class WebConfig implements WebMvcConfigurer {
                         "/api/auth/login",
                         "/api/pay/notify/external",
                         "/api/models",
+                        "/api/pricing",
                         "/api/files/**",
                         "/api/mock-pay/**");
     }
