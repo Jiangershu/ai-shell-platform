@@ -69,6 +69,7 @@ public class TaskQueryService {
                 task.getDraftId(),
                 task.getPrompt(),
                 task.getDuration(),
+                task.getAspectRatio(),
                 task.getCostAmount(),
                 task.getProviderTaskId(),
                 task.getStatus() == null ? null : task.getStatus().name(),

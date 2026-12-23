@@ -101,6 +101,7 @@ class AiShellFlowIntegrationTest {
         assertThat(optimizedTextA).contains("赛博朋克城市街道");
         assertThat(optimizedTextA).isNotEqualTo("夜晚的赛博朋克城市街道，霓虹灯倒映在雨后的路面上");
         assertThat(optimize.body().path("status").asText()).isEqualTo("DRAFT");
+        assertThat(optimize.body().path("aspectRatio").asText()).isEqualTo("16:9");
         assertThat(optimize.body().path("resolvedModelId").asText()).isEqualTo("doubao-seedream-5-0-pro-260628");
         assertThat(optimize.body().path("estimatedCost").decimalValue()).isEqualByComparingTo("2.0000");
 
@@ -602,6 +603,45 @@ class AiShellFlowIntegrationTest {
         long taskId = confirm.body().path("taskId").asLong();
         assertThat(aiTaskRepository.findById(taskId).orElseThrow().getPrompt()).isEqualTo(edited);
         assertThat(promptDraftRepository.findById(draftId).orElseThrow().getOptimizedText()).isEqualTo(edited);
+    }
+
+    @Test
+    void aspectRatioFlowsFromDraftToTaskAndMockArtifact() throws Exception {
+        String token = registerAndLogin("ratiouser", "Passw0rd!");
+        long userId = get("/api/auth/me", token).body().path("id").asLong();
+        rechargeViaNotify(userId, token, "10.00", "TRADE-RATIO-1");
+
+        assertThat(postJson("/api/prompt/optimize", token, mapOf(
+                "originText", "平安夜的街道",
+                "taskType", "IMAGE",
+                "modelVersion", "seedream-5.0",
+                "aspectRatio", "3:1")).status()).isEqualTo(400);
+
+        ApiResponse optimize = postJson("/api/prompt/optimize", token, mapOf(
+                "originText", "平安夜的街道",
+                "taskType", "IMAGE",
+                "modelVersion", "seedream-5.0",
+                "aspectRatio", "9:16"));
+        assertThat(optimize.status()).isEqualTo(200);
+        assertThat(optimize.body().path("aspectRatio").asText()).isEqualTo("9:16");
+        long draftId = optimize.body().path("draftId").asLong();
+
+        ApiResponse confirm = postJson("/api/prompt/confirm", token, mapOf(
+                "draftId", draftId, "aspectRatio", "21:9"));
+        assertThat(confirm.status()).isEqualTo(200);
+        long taskId = confirm.body().path("taskId").asLong();
+        assertThat(aiTaskRepository.findById(taskId).orElseThrow().getAspectRatio()).isEqualTo("21:9");
+
+        taskExecutionService.dispatchQueued();
+        taskExecutionService.pollRunning();
+        JsonNode task = get("/api/tasks/" + taskId, token).body();
+        assertThat(task.path("aspectRatio").asText()).isEqualTo("21:9");
+        JsonNode record = task.path("records").get(0);
+        assertThat(record.path("width").asInt()).isEqualTo(1680);
+        assertThat(record.path("height").asInt()).isEqualTo(720);
+        String svg = Files.readString(Path.of("target/test-data/storage")
+                .resolve(record.path("objectKey").asText()));
+        assertThat(svg).contains("width=\"1680\"").contains("height=\"720\"").contains("21:9");
     }
 
     @Test

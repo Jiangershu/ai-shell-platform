@@ -1,6 +1,7 @@
 package com.example.aishell.task.gateway;
 
 import com.example.aishell.config.AiProperties;
+import com.example.aishell.model.AspectRatio;
 import com.example.aishell.model.TaskType;
 import com.example.aishell.record.MediaKind;
 import com.example.aishell.task.AiTask;
@@ -71,10 +72,14 @@ public class ArkModelGateway implements ModelGateway {
         if (task.getTaskType() == TaskType.IMAGE) {
             return SubmitResult.immediate(submitImage(task));
         }
+        AspectRatio ratio = AspectRatio.from(task.getAspectRatio());
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", task.getModelId());
         List<Map<String, Object>> content = new ArrayList<>();
-        content.add(Map.of("type", "text", "text", task.getPrompt()));
+        // 视频/漫剧接口未统一提供比例字段，将比例约束写入文本，兼容不同方舟模型版本
+        String promptWithRatio = task.getPrompt() + "。画面比例：" + ratio.label()
+                + "（约 " + ratio.size() + "）";
+        content.add(Map.of("type", "text", "text", promptWithRatio));
         body.put("content", content);
         if (task.getDuration() != null) {
             body.put("duration", task.getDuration());
@@ -92,6 +97,7 @@ public class ArkModelGateway implements ModelGateway {
         body.put("model", task.getModelId());
         body.put("prompt", task.getPrompt());
         body.put("response_format", "url");
+        body.put("size", AspectRatio.from(task.getAspectRatio()).size());
         body.put("watermark", false);
         Map<String, Object> response = postJson("/images/generations", body);
         List<String> urls = extractUrls(response, TaskType.IMAGE);

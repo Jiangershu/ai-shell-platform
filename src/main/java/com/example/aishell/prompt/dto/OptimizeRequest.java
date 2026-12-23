@@ -20,5 +20,8 @@ public record OptimizeRequest(
         Integer duration,
 
         /** 漫剧分镜时长（秒），默认 5 秒。 */
-        Integer segmentDuration) {
+        Integer segmentDuration,
+
+        /** 画面尺寸比例，如 1:1、16:9、9:16，留空默认 16:9。 */
+        String aspectRatio) {
 }

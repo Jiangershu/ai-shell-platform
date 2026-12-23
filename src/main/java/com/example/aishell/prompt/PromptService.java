@@ -3,6 +3,7 @@ package com.example.aishell.prompt;
 import com.example.aishell.account.BalanceService;
 import com.example.aishell.common.BusinessException;
 import com.example.aishell.common.ResourceNotFoundException;
+import com.example.aishell.model.AspectRatio;
 import com.example.aishell.model.ModelCatalog;
 import com.example.aishell.model.ModelSpec;
 import com.example.aishell.model.PricingService;
@@ -56,6 +57,7 @@ public class PromptService {
         Integer duration = normalizeDuration(taskType, request.duration());
         int segmentDuration = resolveSegmentDuration(taskType, duration, request.segmentDuration());
         int segmentCount = taskType == TaskType.COMIC ? computeSegmentCount(duration, segmentDuration) : 0;
+        AspectRatio ratio = AspectRatio.from(request.aspectRatio());
 
         String originText = request.originText().trim();
         String optimizedText = promptOptimizer.optimize(originText, taskType, spec);
@@ -70,6 +72,7 @@ public class PromptService {
             entity.setTaskType(taskType);
             entity.setModelId(spec.version());
             entity.setDuration(duration);
+            entity.setAspectRatio(ratio.label());
             entity.setStatus(DraftStatus.DRAFT);
             return promptDraftRepository.save(entity);
         });
@@ -88,7 +91,8 @@ public class PromptService {
                 taskType == TaskType.COMIC ? segmentDuration : null,
                 taskType == TaskType.COMIC ? segmentCount : null,
                 estimatedCost,
-                draft.getStatus().name());
+                draft.getStatus().name(),
+                ratio.label());
     }
 
     /**
@@ -96,7 +100,8 @@ public class PromptService {
      * 任一步骤失败整体回滚，不会出现扣费但没有任务的情况。
      */
     @Transactional
-    public ConfirmResponse confirm(Long userId, Long draftId, Integer segmentDuration, String optimizedText) {
+    public ConfirmResponse confirm(Long userId, Long draftId, Integer segmentDuration,
+                                   String optimizedText, String aspectRatio) {
         PromptDraft draft = promptDraftRepository.findById(draftId)
                 .filter(item -> item.getUserId().equals(userId))
                 .orElseThrow(() -> new ResourceNotFoundException("提示词草稿不存在"));
@@ -105,6 +110,9 @@ public class PromptService {
         }
         if (optimizedText != null && !optimizedText.isBlank()) {
             draft.setOptimizedText(optimizedText.trim());
+        }
+        if (aspectRatio != null && !aspectRatio.isBlank()) {
+            draft.setAspectRatio(AspectRatio.from(aspectRatio).label());
         }
         ModelSpec spec = modelCatalog.resolve(draft.getTaskType(), draft.getModelId());
         BigDecimal cost = pricingService.estimate(draft.getTaskType(), draft.getDuration());
@@ -124,6 +132,7 @@ public class PromptService {
         task.setDraftId(draft.getId());
         task.setPrompt(draft.getOptimizedText());
         task.setDuration(draft.getDuration());
+        task.setAspectRatio(AspectRatio.from(draft.getAspectRatio()).label());
         task.setCostAmount(cost);
         task.setStatus(TaskStatus.QUEUED);
         task.setExtraJson(buildExtraJson(draft, resolvedSegmentDuration));

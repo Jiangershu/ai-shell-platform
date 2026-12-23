@@ -14,6 +14,7 @@ public record TaskView(
         Long draftId,
         String prompt,
         Integer duration,
+        String aspectRatio,
         BigDecimal costAmount,
         String providerTaskId,
         String status,

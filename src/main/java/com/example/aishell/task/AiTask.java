@@ -53,6 +53,10 @@ public class AiTask {
     @Column
     private Integer duration;
 
+    /** 画面尺寸比例：1:1 / 4:3 / 3:4 / 16:9 / 9:16 / 21:9 */
+    @Column(name = "aspect_ratio", nullable = false, length = 16)
+    private String aspectRatio = "16:9";
+
     /** 预扣费用 */
     @Column(name = "cost_amount", nullable = false, precision = 12, scale = 4)
     private BigDecimal costAmount = BigDecimal.ZERO;
@@ -166,6 +170,14 @@ public class AiTask {
 
     public void setDuration(Integer duration) {
         this.duration = duration;
+    }
+
+    public String getAspectRatio() {
+        return aspectRatio;
+    }
+
+    public void setAspectRatio(String aspectRatio) {
+        this.aspectRatio = aspectRatio;
     }
 
     public BigDecimal getCostAmount() {

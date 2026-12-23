@@ -15,5 +15,6 @@ public record OptimizeResponse(
         Integer segmentDuration,
         Integer segmentCount,
         BigDecimal estimatedCost,
-        String status) {
+        String status,
+        String aspectRatio) {
 }

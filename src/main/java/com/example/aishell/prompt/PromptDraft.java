@@ -53,6 +53,10 @@ public class PromptDraft {
     @Column
     private Integer duration;
 
+    /** 画面尺寸比例：1:1 / 4:3 / 3:4 / 16:9 / 9:16 / 21:9 */
+    @Column(name = "aspect_ratio", nullable = false, length = 16)
+    private String aspectRatio = "16:9";
+
     /** 草稿状态：DRAFT / CONFIRMED / SUPERSEDED */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
@@ -137,6 +141,14 @@ public class PromptDraft {
 
     public void setDuration(Integer duration) {
         this.duration = duration;
+    }
+
+    public String getAspectRatio() {
+        return aspectRatio;
+    }
+
+    public void setAspectRatio(String aspectRatio) {
+        this.aspectRatio = aspectRatio;
     }
 
     public DraftStatus getStatus() {

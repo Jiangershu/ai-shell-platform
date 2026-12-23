@@ -311,12 +311,13 @@
                     taskType: state.taskType,
                     modelVersion: $('modelSelect').value,
                     duration,
-                    segmentDuration
+                    segmentDuration,
+                    aspectRatio: $('aspectRatioSelect').value
                 }
             });
             state.draft = resp;
             $('optimizedText').value = resp.optimizedText;
-            let meta = resp.displayName + ' · ' + resp.resolvedModelId;
+            let meta = resp.displayName + ' · ' + resp.resolvedModelId + ' · ' + resp.aspectRatio;
             if (resp.segmentCount) {
                 meta += ' · ' + resp.segmentCount + ' 个分镜（每镜 ' + resp.segmentDuration + ' 秒）';
             } else if (resp.duration) {
@@ -345,7 +346,8 @@
                 body: {
                     draftId: draft.draftId,
                     segmentDuration: draft.segmentDuration,
-                    optimizedText: $('optimizedText').value.trim()
+                    optimizedText: $('optimizedText').value.trim(),
+                    aspectRatio: $('aspectRatioSelect').value
                 }
             });
             state.draft = null;
@@ -421,6 +423,7 @@
                     </div>
                     <div class="task-meta">
                         <span>#${task.id}</span>
+                        ${task.aspectRatio ? `<span>${escapeHtml(task.aspectRatio)}</span>` : ''}
                         <span>费用 ¥${formatMoney(task.costAmount)}</span>
                         <span>${formatTime(task.createdAt)}</span>
                         <button type="button" class="link-btn danger task-delete"

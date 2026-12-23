@@ -1,6 +1,7 @@
 package com.example.aishell.task.gateway;
 
 import com.example.aishell.config.AiProperties;
+import com.example.aishell.model.AspectRatio;
 import com.example.aishell.model.TaskType;
 import com.example.aishell.record.MediaKind;
 import com.example.aishell.task.AiTask;
@@ -55,21 +56,22 @@ public class MockModelGateway implements ModelGateway {
         if (providerTaskId != null) {
             submittedAt.remove(providerTaskId);
         }
+        AspectRatio ratio = AspectRatio.from(task.getAspectRatio());
         List<GeneratedArtifact> artifacts = new ArrayList<>();
         switch (task.getTaskType()) {
             case IMAGE -> artifacts.add(GeneratedArtifact.image(
                     1, null, renderSvg(task, 1, 1, "image/svg+xml 占位预览"),
-                    "image/svg+xml", 1024, 1024));
+                    "image/svg+xml", ratio.width(), ratio.height()));
             case VIDEO -> artifacts.add(GeneratedArtifact.video(
                     1, null, renderSvg(task, 1, 1, "视频分镜预览"),
-                    "image/svg+xml", task.getDuration(), 1280, 720));
+                    "image/svg+xml", task.getDuration(), ratio.width(), ratio.height()));
             case COMIC -> {
                 int segments = comicSegments(task);
                 int segmentDuration = comicSegmentDuration(task);
                 for (int i = 1; i <= segments; i++) {
                     artifacts.add(GeneratedArtifact.video(
                             i, null, renderSvg(task, i, segments, "分镜视频片段预览"),
-                            "image/svg+xml", segmentDuration, 1280, 720));
+                            "image/svg+xml", segmentDuration, ratio.width(), ratio.height()));
                 }
             }
         }
@@ -101,8 +103,9 @@ public class MockModelGateway implements ModelGateway {
 
     private byte[] renderSvg(AiTask task, int segmentNo, int segments, String subtitle) {
         boolean image = task.getTaskType() == TaskType.IMAGE;
-        int width = image ? 1024 : 1280;
-        int height = image ? 1024 : 720;
+        AspectRatio ratio = AspectRatio.from(task.getAspectRatio());
+        int width = ratio.width();
+        int height = ratio.height();
         int hue = (int) Math.floorMod(task.getId() * 47 + segmentNo * 70, 360);
         String title = switch (task.getTaskType()) {
             case IMAGE -> "Seedream 文生图片 · Mock 预览";
@@ -111,7 +114,8 @@ public class MockModelGateway implements ModelGateway {
         };
         String prompt = escapeXml(shorten(task.getPrompt(), 72));
         String timeLabel = task.getDuration() == null ? "" : " · 时长 " + task.getDuration() + " 秒";
-        String meta = escapeXml(task.getModelVersion() + " / " + task.getModelId() + timeLabel);
+        String meta = escapeXml(task.getModelVersion() + " / " + task.getModelId()
+                + " · " + ratio.label() + " " + ratio.size() + timeLabel);
         String svg = """
                 <svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">
                   <defs>

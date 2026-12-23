@@ -90,6 +90,16 @@
                 <label id="segmentDurationField" class="hidden">分镜时长（秒）
                     <input id="segmentDurationInput" type="number" min="2" max="30" value="5"/>
                 </label>
+                <label>尺寸比例
+                    <select id="aspectRatioSelect">
+                        <option value="1:1">1:1 正方形</option>
+                        <option value="4:3">4:3 横屏</option>
+                        <option value="3:4">3:4 竖屏</option>
+                        <option value="16:9" selected>16:9 宽屏</option>
+                        <option value="9:16">9:16 竖屏</option>
+                        <option value="21:9">21:9 超宽</option>
+                    </select>
+                </label>
             </div>
             <label class="block-label">原始文字描述
                 <textarea id="originText" rows="4"
