@@ -540,6 +540,98 @@ textarea {
     font-size: 12px;
 }
 
+.record-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.link-btn {
+    background: transparent;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    cursor: pointer;
+    font-size: 12px;
+}
+
+.link-btn.danger {
+    color: var(--danger);
+}
+
+.btn.danger {
+    background: rgba(248, 113, 113, 0.16);
+    color: var(--danger);
+    border-color: rgba(248, 113, 113, 0.45);
+}
+
+/* ---------- 回收站与确认弹窗 ---------- */
+.trash-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.trash-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(7, 13, 26, 0.6);
+    border: 1px solid var(--panel-border);
+    font-size: 12px;
+}
+
+.trash-main {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.trash-prompt {
+    color: #c8d5e8;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 420px;
+}
+
+.trash-meta {
+    color: var(--muted);
+}
+
+.trash-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    white-space: nowrap;
+}
+
+.trash-actions a {
+    color: var(--accent);
+    text-decoration: none;
+}
+
+.confirm-card {
+    width: min(420px, 100%);
+}
+
+.confirm-message {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+.confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
 /* ---------- 充值弹层 ---------- */
 .modal {
     position: fixed;

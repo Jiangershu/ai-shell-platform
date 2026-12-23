@@ -18,13 +18,16 @@ import java.time.LocalDateTime;
 @Table(name = "ai_task")
 public class AiTask {
 
+    /** 任务ID，主键 */
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** 发起任务的用户ID */
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
+    /** 任务类型：IMAGE / VIDEO / COMIC */
     @Enumerated(EnumType.STRING)
     @Column(name = "task_type", nullable = false, length = 16)
     private TaskType taskType;
@@ -37,26 +40,33 @@ public class AiTask {
     @Column(name = "model_version", length = 64)
     private String modelVersion;
 
+    /** 确认的提示词草稿ID */
     @Column(name = "draft_id")
     private Long draftId;
 
+    /** 最终生成提示词 */
     @Lob
     @Column(nullable = false)
     private String prompt;
 
+    /** 视频/漫剧时长（秒） */
     @Column
     private Integer duration;
 
+    /** 预扣费用 */
     @Column(name = "cost_amount", nullable = false, precision = 12, scale = 4)
     private BigDecimal costAmount = BigDecimal.ZERO;
 
+    /** 方舟侧任务ID */
     @Column(name = "provider_task_id", length = 128)
     private String providerTaskId;
 
+    /** 任务状态：QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELED */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private TaskStatus status = TaskStatus.QUEUED;
 
+    /** 任务失败或取消的原因 */
     @Column(name = "error_message", length = 512)
     private String errorMessage;
 
@@ -64,12 +74,19 @@ public class AiTask {
     @Column(name = "extra_json", length = 4000)
     private String extraJson;
 
+    /** 是否已移入回收站：0否 1是（任务描述随产物一起进入回收站） */
+    @Column(nullable = false)
+    private boolean deleted = false;
+
+    /** 任务创建时间 */
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
+    /** 开始执行时间 */
     @Column(name = "started_at")
     private LocalDateTime startedAt;
 
+    /** 结束时间（成功或失败均写入） */
     @Column(name = "finished_at")
     private LocalDateTime finishedAt;
 
@@ -189,6 +206,14 @@ public class AiTask {
 
     public void setExtraJson(String extraJson) {
         this.extraJson = extraJson;
+    }
+
+    public boolean isDeleted() {
+        return deleted;
+    }
+
+    public void setDeleted(boolean deleted) {
+        this.deleted = deleted;
     }
 
     public LocalDateTime getCreatedAt() {

@@ -13,16 +13,20 @@ import java.time.LocalDateTime;
 @Table(name = "user_account")
 public class UserAccount {
 
+    /** 用户ID，与 user.id 一对一 */
     @Id
     @Column(name = "user_id")
     private Long userId;
 
+    /** 余额/点数 */
     @Column(nullable = false, precision = 12, scale = 4)
     private BigDecimal balance = new BigDecimal("0.0000");
 
+    /** 乐观锁版本 */
     @Column(nullable = false)
     private Integer version = 0;
 
+    /** 余额最后更新时间 */
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 

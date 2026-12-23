@@ -244,6 +244,8 @@
         $('appView').classList.add('hidden');
         $('authView').classList.remove('hidden');
         $('rechargeModal').classList.add('hidden');
+        $('trashModal').classList.add('hidden');
+        $('confirmModal').classList.add('hidden');
         $('draftPanel').classList.add('hidden');
     }
 
@@ -417,6 +419,8 @@
                         <span>#${task.id}</span>
                         <span>费用 ¥${formatMoney(task.costAmount)}</span>
                         <span>${formatTime(task.createdAt)}</span>
+                        <button type="button" class="link-btn danger task-delete"
+                                data-task-id="${task.id}">删除任务</button>
                     </div>
                 </div>
                 <p class="task-prompt">${escapeHtml(promptText)}</p>
@@ -441,7 +445,11 @@
                 ${media}
                 <div class="record-foot">
                     <span>${typeLabel}${record.duration ? ' · ' + record.duration + 's' : ''} · ${segmentLabel}</span>
-                    <a href="${escapeHtml(url)}" target="_blank" rel="noopener">原文件</a>
+                    <span class="record-actions">
+                        <a href="${escapeHtml(url)}" target="_blank" rel="noopener">原文件</a>
+                        <button type="button" class="link-btn danger record-delete"
+                                data-record-id="${record.id}">删除</button>
+                    </span>
                 </div>
             </div>`;
     }
@@ -468,6 +476,146 @@
             clearInterval(state.polling);
             state.polling = null;
         }
+    }
+
+    /* ---------------- 删除与回收站 ---------------- */
+
+    function askConfirm(title, message, onConfirm) {
+        const modal = $('confirmModal');
+        $('confirmTitle').textContent = title;
+        $('confirmMessage').textContent = message;
+        const okBtn = $('confirmOkBtn');
+        const cancelBtn = $('confirmCancelBtn');
+        const close = () => {
+            modal.classList.add('hidden');
+            okBtn.onclick = null;
+            cancelBtn.onclick = null;
+        };
+        okBtn.onclick = async () => {
+            close();
+            await onConfirm();
+        };
+        cancelBtn.onclick = close;
+        modal.classList.remove('hidden');
+    }
+
+    async function trashRecord(recordId) {
+        askConfirm(
+            '删除作品',
+            '确定将该作品移入回收站吗？若这是该任务的最后一个作品，任务描述与历史记录会一并移入；仍需在回收站中再次删除才会彻底清理文件。',
+            async () => {
+                try {
+                    await api('/api/records/' + recordId + '/trash', { method: 'POST' });
+                    toast('已移入回收站');
+                    await loadTasks(true);
+                    if (!$('trashModal').classList.contains('hidden')) {
+                        await loadTrash();
+                    }
+                } catch (error) {
+                    toast(error.message, true);
+                }
+            });
+    }
+
+    async function trashTask(taskId) {
+        askConfirm(
+            '删除任务',
+            '确定将该任务及其全部作品一起移入回收站吗？任务描述与历史记录会同步移入，仍需在回收站中再次删除才会彻底清理文件。',
+            async () => {
+                try {
+                    await api('/api/tasks/' + taskId + '/trash', { method: 'POST' });
+                    toast('任务已移入回收站');
+                    await loadTasks(true);
+                    if (!$('trashModal').classList.contains('hidden')) {
+                        await loadTrash();
+                    }
+                } catch (error) {
+                    toast(error.message, true);
+                }
+            });
+    }
+
+    function openTrash() {
+        $('trashModal').classList.remove('hidden');
+        loadTrash();
+    }
+
+    async function loadTrash() {
+        const list = $('trashList');
+        list.innerHTML = '<p class="empty">加载中…</p>';
+        try {
+            const resp = await api('/api/records/trash?page=0&size=100');
+            if (!resp.items || !resp.items.length) {
+                list.innerHTML = '<p class="empty">回收站为空</p>';
+                return;
+            }
+            list.innerHTML = resp.items.map(renderTrashItem).join('');
+        } catch (error) {
+            list.innerHTML = '<p class="empty">回收站加载失败</p>';
+            toast(error.message, true);
+        }
+    }
+
+    function renderTrashItem(record) {
+        const typeLabel = record.mediaType === 'VIDEO' ? '视频' : '图片';
+        const size = record.width && record.height ? ` · ${record.width}×${record.height}` : '';
+        const promptText = record.prompt && record.prompt.length > 100
+            ? record.prompt.slice(0, 100) + '…' : (record.prompt || '');
+        const promptHtml = promptText ? `<span class="trash-prompt">${escapeHtml(promptText)}</span>` : '';
+        return `
+            <div class="trash-item">
+                <div class="trash-main">
+                    <span>${typeLabel}${record.duration ? ' · ' + record.duration + 's' : ''}${size} · 任务 #${record.taskId}</span>
+                    ${promptHtml}
+                    <span class="trash-meta">${formatTime(record.createdAt)}</span>
+                </div>
+                <span class="trash-actions">
+                    <a href="${escapeHtml(record.url || '')}" target="_blank" rel="noopener">查看</a>
+                    <button type="button" class="link-btn trash-restore"
+                            data-record-id="${record.id}">还原</button>
+                    <button type="button" class="link-btn danger trash-purge"
+                            data-record-id="${record.id}">彻底删除</button>
+                </span>
+            </div>`;
+    }
+
+    async function restoreRecord(recordId) {
+        try {
+            await api('/api/records/' + recordId + '/restore', { method: 'POST' });
+            toast('已还原到历史记录');
+            await loadTrash();
+            await loadTasks(true);
+        } catch (error) {
+            toast(error.message, true);
+        }
+    }
+
+    async function purgeRecord(recordId) {
+        askConfirm(
+            '彻底删除',
+            '彻底删除后会同时清理对象存储中的文件，且无法恢复。确定继续吗？',
+            async () => {
+                try {
+                    await api('/api/records/' + recordId, { method: 'DELETE' });
+                    toast('已彻底删除');
+                    await loadTrash();
+                    await loadTasks(true);
+                } catch (error) {
+                    toast(error.message, true);
+                }
+            });
+    }
+
+    /** 签名链接过期或文件缺失时，重新拉取列表以换取新链接（60 秒内最多一次）。 */
+    let lastMediaRefreshAt = 0;
+
+    function refreshRecordsAfterMediaError() {
+        const now = Date.now();
+        if (now - lastMediaRefreshAt < 60000) {
+            return;
+        }
+        lastMediaRefreshAt = now;
+        loadTasks(true);
     }
 
     /* ---------------- 充值 ---------------- */
@@ -567,6 +715,45 @@
             }
         });
         $('rechargeForm').addEventListener('submit', handleRecharge);
+
+        $('trashBtn').addEventListener('click', openTrash);
+        $('closeTrashBtn').addEventListener('click', () => $('trashModal').classList.add('hidden'));
+        $('trashModal').addEventListener('click', (event) => {
+            if (event.target === $('trashModal')) {
+                $('trashModal').classList.add('hidden');
+            }
+        });
+
+        // 列表内的删除按钮与回收站操作使用事件委托，避免重新渲染后重复绑定
+        $('taskList').addEventListener('click', (event) => {
+            const taskBtn = event.target.closest('.task-delete');
+            if (taskBtn) {
+                trashTask(Number(taskBtn.dataset.taskId));
+                return;
+            }
+            const btn = event.target.closest('.record-delete');
+            if (btn) {
+                trashRecord(Number(btn.dataset.recordId));
+            }
+        });
+        $('trashList').addEventListener('click', (event) => {
+            const restoreBtn = event.target.closest('.trash-restore');
+            if (restoreBtn) {
+                restoreRecord(Number(restoreBtn.dataset.recordId));
+                return;
+            }
+            const btn = event.target.closest('.trash-purge');
+            if (btn) {
+                purgeRecord(Number(btn.dataset.recordId));
+            }
+        });
+        // 签名链接过期会导致媒体加载失败，捕获阶段监听后重新拉取列表换成新签名
+        $('taskList').addEventListener('error', (event) => {
+            const target = event.target;
+            if (target && (target.tagName === 'IMG' || target.tagName === 'VIDEO')) {
+                refreshRecordsAfterMediaError();
+            }
+        }, true);
 
         window.addEventListener('focus', async () => {
             if (!state.token) {

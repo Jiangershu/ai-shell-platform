@@ -64,17 +64,22 @@ app:
       "[seedance-2.5]": dreamina-seedance-2-5-260628
       "[seedance-2.6]": doubao-seedance-2-6-261215
   storage:
+    # 开发兜底：本地磁盘存储；生产（application-mysql.yml）默认切到 S3 兼容对象存储
     provider: ${STORAGE_PROVIDER:local}
-    local-dir: ./data/storage
+    # 本地存储根目录；provider=s3 时用作上传暂存目录（./data/storage/tmp）
+    local-dir: ${STORAGE_LOCAL_DIR:./data/storage}
+    # 产物访问链接的对外前缀（签名 URL 基于它生成）
     public-base-url: ${STORAGE_PUBLIC_BASE_URL:http://localhost:8080}
     max-download-mb: 300
+    # 签名 URL 有效期（秒），过期后前端重新拉取列表即可刷新
+    signed-url-ttl-seconds: ${STORAGE_SIGNED_URL_TTL_SECONDS:1800}
+    sign-secret: ${STORAGE_SIGN_SECRET:aishell-dev-artifact-sign-secret}
     s3:
       endpoint: ${S3_ENDPOINT:}
       region: ${S3_REGION:cn-beijing}
       bucket: ${S3_BUCKET:}
       access-key: ${S3_ACCESS_KEY:}
       secret-key: ${S3_SECRET_KEY:}
-      public-base-url: ${S3_PUBLIC_BASE_URL:}
   task:
     max-concurrent: ${TASK_MAX_CONCURRENT:3}
     dispatch-interval-ms: 3000

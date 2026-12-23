@@ -6,7 +6,7 @@ import com.example.aishell.task.gateway.GeneratedArtifact;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.StandardCopyOption;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -15,7 +15,7 @@ import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
 
 /**
- * 本地磁盘对象存储（开发/演示默认实现），通过 /api/files/** 提供永久访问 URL。
+ * 本地磁盘对象存储（开发/演示兜底实现），文件由 /api/files/** 校验签名后流式输出。
  */
 @Component
 @ConditionalOnProperty(prefix = "app.storage", name = "provider", havingValue = "local", matchIfMissing = true)
@@ -35,35 +35,58 @@ public class LocalArtifactStorage implements ArtifactStorage {
     public StoredObject store(String keyPrefix, GeneratedArtifact artifact) {
         String extension = ContentTypes.extensionFor(artifact.contentType(), artifact.sourceUrl(), artifact.mediaType());
         String objectKey = sanitizeKey(keyPrefix) + "." + extension;
-        byte[] bytes = ArtifactPayloads.load(artifact, properties.getMaxDownloadMb());
         Path target = resolve(objectKey);
+        Path staged = null;
         try {
             Files.createDirectories(target.getParent());
-            Files.write(target, bytes, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            // 临时文件与目标同目录：正常情况下直接移动，避免二次拷贝
+            staged = ArtifactPayloads.stage(artifact, properties.getMaxDownloadMb(), target.getParent());
+            try {
+                Files.move(staged, target, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException moveError) {
+                Files.copy(staged, target, StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException ex) {
             throw new IllegalStateException("写入本地对象存储失败：" + objectKey, ex);
+        } finally {
+            deleteQuietly(staged);
         }
-        String base = trimTrailingSlash(properties.getPublicBaseUrl());
-        log.debug("产物已转存本地对象存储 key={} bytes={}", objectKey, bytes.length);
-        return new StoredObject(objectKey, base + "/api/files/" + objectKey);
+        log.debug("产物已转存本地对象存储 key={}", objectKey);
+        return new StoredObject(objectKey, "/api/files/" + objectKey);
     }
 
     @Override
     public Resource load(String objectKey) {
-        if (objectKey == null || objectKey.isBlank()) {
-            throw new ResourceNotFoundException("文件不存在");
-        }
-        String cleaned = stripLeadingSlash(objectKey);
-        Path file = resolve(cleaned);
-        if (!Files.isRegularFile(file)) {
-            throw new ResourceNotFoundException("文件不存在或已被清理");
-        }
+        Path file = resolveExisting(objectKey);
         return new FileSystemResource(file);
+    }
+
+    @Override
+    public void delete(String objectKey) {
+        if (objectKey == null || objectKey.isBlank()) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(resolve(stripLeadingSlash(objectKey)));
+        } catch (IOException ex) {
+            throw new IllegalStateException("删除本地对象存储文件失败：" + objectKey, ex);
+        }
     }
 
     @Override
     public String provider() {
         return "local";
+    }
+
+    private Path resolveExisting(String objectKey) {
+        if (objectKey == null || objectKey.isBlank()) {
+            throw new ResourceNotFoundException("文件不存在");
+        }
+        Path file = resolve(stripLeadingSlash(objectKey));
+        if (!Files.isRegularFile(file)) {
+            throw new ResourceNotFoundException("文件不存在或已被清理");
+        }
+        return file;
     }
 
     private Path resolve(String objectKey) {
@@ -90,10 +113,14 @@ public class LocalArtifactStorage implements ArtifactStorage {
         return result;
     }
 
-    private String trimTrailingSlash(String value) {
-        if (value == null || value.isBlank()) {
-            return "";
+    private void deleteQuietly(Path path) {
+        if (path == null) {
+            return;
         }
-        return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException ignored) {
+            // 临时文件清理失败不影响主流程
+        }
     }
 }

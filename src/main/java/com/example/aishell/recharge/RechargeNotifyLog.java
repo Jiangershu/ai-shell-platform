@@ -14,26 +14,33 @@ import java.time.LocalDateTime;
 @Table(name = "recharge_notify_log")
 public class RechargeNotifyLog {
 
+    /** 回调日志ID，主键 */
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** 商户订单号，报文解析失败时为空 */
     @Column(name = "order_no", length = 64)
     private String orderNo;
 
+    /** 原始回调报文 */
     @Lob
     @Column(name = "raw_body", nullable = false)
     private String rawBody;
 
+    /** 验签结果：0失败 1成功 */
     @Column(name = "verify_result", nullable = false)
     private Integer verifyResult = 0;
 
+    /** 处理结果：SUCCESS / DUPLICATE / AMOUNT_MISMATCH / FAIL */
     @Column(name = "process_result", length = 32)
     private String processResult;
 
+    /** 验签或处理失败时的错误信息 */
     @Column(name = "error_message", length = 512)
     private String errorMessage;
 
+    /** 回调接收时间 */
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 

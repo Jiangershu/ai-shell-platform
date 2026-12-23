@@ -13,28 +13,36 @@ import java.time.LocalDateTime;
 @Table(name = "verification_code")
 public class VerificationCode {
 
+    /** 验证码记录ID，主键 */
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** 手机号或邮箱 */
     @Column(nullable = false, length = 128)
     private String target;
 
+    /** 接收端类型：PHONE / EMAIL */
     @Column(name = "target_type", nullable = false, length = 16)
     private String targetType;
 
+    /** 验证码内容 */
     @Column(nullable = false, length = 16)
     private String code;
 
+    /** 使用场景：REGISTER / LOGIN / RESET */
     @Column(nullable = false, length = 32)
     private String scene;
 
+    /** 验证码过期时间 */
     @Column(name = "expires_at", nullable = false)
     private LocalDateTime expiresAt;
 
+    /** 是否已使用：0未使用 1已使用 */
     @Column(nullable = false)
     private Integer used = 0;
 
+    /** 发送时间 */
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 

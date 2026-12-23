@@ -14,28 +14,36 @@ import java.time.LocalDateTime;
 @Table(name = "user")
 public class User {
 
+    /** 用户ID，主键 */
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** 用户名，登录账号，全局唯一 */
     @Column(nullable = false, length = 64)
     private String username;
 
+    /** 登录密码哈希（BCrypt） */
     @Column(name = "password_hash", nullable = false, length = 128)
     private String passwordHash;
 
+    /** 邮箱，可作为登录账号，全局唯一 */
     @Column(length = 128)
     private String email;
 
+    /** 手机号，可作为登录账号，全局唯一 */
     @Column(length = 32)
     private String phone;
 
+    /** 账号状态：1正常 0禁用 */
     @Column(nullable = false)
     private Integer status = 1;
 
+    /** 创建时间 */
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
+    /** 最后更新时间 */
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 

@@ -12,9 +12,19 @@ import org.springframework.data.repository.query.Param;
 
 public interface AiTaskRepository extends JpaRepository<AiTask, Long> {
 
-    Page<AiTask> findByUserIdOrderByCreatedAtDesc(Long userId, Pageable pageable);
+    Page<AiTask> findByUserIdAndDeletedFalseOrderByCreatedAtDesc(Long userId, Pageable pageable);
 
-    Optional<AiTask> findByIdAndUserId(Long id, Long userId);
+    Optional<AiTask> findByIdAndUserIdAndDeletedFalse(Long id, Long userId);
+
+    /** 将任务连同描述一起移入回收站，仅影响当前用户未删除的任务。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update AiTask t set t.deleted = true where t.id = :id and t.userId = :userId and t.deleted = false")
+    int markDeleted(@Param("id") Long id, @Param("userId") Long userId);
+
+    /** 从回收站还原任务描述。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update AiTask t set t.deleted = false where t.id = :id and t.userId = :userId and t.deleted = true")
+    int markRestored(@Param("id") Long id, @Param("userId") Long userId);
 
     List<AiTask> findByStatusOrderByIdAsc(TaskStatus status, Pageable pageable);
 

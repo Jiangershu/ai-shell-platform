@@ -22,44 +22,57 @@ public class GenerationRecord {
     public static final String STATUS_ACTIVE = "ACTIVE";
     public static final String STATUS_DELETED = "DELETED";
 
+    /** 生成记录ID，主键 */
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** 关联的任务ID（ai_task.id） */
     @Column(name = "task_id", nullable = false)
     private Long taskId;
 
+    /** 所属用户ID */
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
+    /** 漫剧分镜序号，非漫剧为1 */
     @Column(name = "segment_no", nullable = false)
     private Integer segmentNo = 1;
 
+    /** 产物媒体类型：IMAGE / VIDEO */
     @Enumerated(EnumType.STRING)
     @Column(name = "media_type", nullable = false, length = 16)
     private MediaKind mediaType;
 
+    /** 对象存储键 */
     @Column(name = "object_key", nullable = false, length = 512)
     private String objectKey;
 
+    /** 内部访问路径，下发接口时替换为带有效期的签名URL */
     @Column(nullable = false, length = 1024)
     private String url;
 
+    /** 缩略图URL，无缩略图时为空 */
     @Column(name = "thumbnail_url", length = 1024)
     private String thumbnailUrl;
 
+    /** 视频片段时长（秒） */
     @Column
     private Integer duration;
 
+    /** 画面宽度（像素） */
     @Column
     private Integer width;
 
+    /** 画面高度（像素） */
     @Column
     private Integer height;
 
+    /** 记录状态：ACTIVE 正常 / DELETED 已移入回收站 */
     @Column(nullable = false, length = 16)
     private String status = STATUS_ACTIVE;
 
+    /** 生成记录创建时间 */
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 

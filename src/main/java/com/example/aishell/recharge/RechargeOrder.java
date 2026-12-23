@@ -24,46 +24,60 @@ public class RechargeOrder {
     public static final int SYNC_DONE = 1;
     public static final int SYNC_ERROR = 2;
 
+    /** 充值订单ID，主键 */
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** 本地商户订单号 */
     @Column(name = "order_no", nullable = false, unique = true, length = 64)
     private String orderNo;
 
+    /** 外部充值接口订单号 */
     @Column(name = "external_order_no", length = 128)
     private String externalOrderNo;
 
+    /** 外部支付交易号 */
     @Column(name = "external_trade_no", length = 128)
     private String externalTradeNo;
 
+    /** 下单用户ID */
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
+    /** 充值金额 */
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal amount;
 
+    /** 外部透传渠道标识 */
     @Column(length = 32)
     private String channel;
 
+    /** 支付链接/二维码内容 */
     @Column(name = "pay_url", length = 1024)
     private String payUrl;
 
+    /** 订单状态：0待支付 1成功 2失败 3关闭 */
     @Column(nullable = false)
     private Integer status = STATUS_PENDING;
 
+    /** 外部订单状态同步情况：0未同步 1已同步 2同步异常 */
     @Column(name = "sync_status", nullable = false)
     private Integer syncStatus = SYNC_NONE;
 
+    /** 支付成功时间 */
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
 
+    /** 最后一次主动同步外部订单状态的时间 */
     @Column(name = "last_sync_at")
     private LocalDateTime lastSyncAt;
 
+    /** 下单时间 */
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
+    /** 最后更新时间 */
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 

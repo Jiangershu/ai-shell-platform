@@ -21,21 +21,26 @@ import java.time.LocalDateTime;
 @Table(name = "prompt_draft")
 public class PromptDraft {
 
+    /** 草稿ID，主键 */
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** 所属用户ID */
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
+    /** 用户原始输入 */
     @Lob
     @Column(name = "origin_text", nullable = false)
     private String originText;
 
+    /** AI优化后文本 */
     @Lob
     @Column(name = "optimized_text", nullable = false)
     private String optimizedText;
 
+    /** 任务类型：IMAGE / VIDEO / COMIC */
     @Enumerated(EnumType.STRING)
     @Column(name = "task_type", nullable = false, length = 16)
     private TaskType taskType;
@@ -44,16 +49,20 @@ public class PromptDraft {
     @Column(name = "model_id", length = 128)
     private String modelId;
 
+    /** 视频/漫剧时长（秒），图片任务为空 */
     @Column
     private Integer duration;
 
+    /** 草稿状态：DRAFT / CONFIRMED / SUPERSEDED */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private DraftStatus status = DraftStatus.DRAFT;
 
+    /** 创建时间 */
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
+    /** 最后更新时间 */
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 

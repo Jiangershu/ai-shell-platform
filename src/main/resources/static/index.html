@@ -66,6 +66,7 @@
             <span id="userName" class="pill"></span>
             <span class="balance">余额 <strong id="balanceValue">¥0.00</strong></span>
             <button id="rechargeBtn" class="btn ghost small-btn">充值</button>
+            <button id="trashBtn" class="btn ghost small-btn">回收站</button>
             <button id="refreshBtn" class="btn ghost small-btn">刷新</button>
             <button id="logoutBtn" class="btn ghost small-btn">退出</button>
         </div>
@@ -138,6 +139,28 @@
             <div id="payResult" class="pay-result hidden"></div>
             <h3>最近充值订单</h3>
             <div id="orderList" class="order-list"></div>
+        </div>
+    </div>
+
+    <div id="trashModal" class="modal hidden">
+        <div class="modal-card">
+            <div class="modal-head">
+                <h2>回收站</h2>
+                <button id="closeTrashBtn" type="button" class="icon-btn">×</button>
+            </div>
+            <p class="hint">回收站中的作品仍占用对象存储空间；彻底删除后会同时清理存储文件且无法恢复。</p>
+            <div id="trashList" class="trash-list"></div>
+        </div>
+    </div>
+
+    <div id="confirmModal" class="modal hidden">
+        <div class="modal-card confirm-card">
+            <h2 id="confirmTitle">确认操作</h2>
+            <p id="confirmMessage" class="confirm-message"></p>
+            <div class="confirm-actions">
+                <button id="confirmCancelBtn" type="button" class="btn ghost">取消</button>
+                <button id="confirmOkBtn" type="button" class="btn danger">确认删除</button>
+            </div>
         </div>
     </div>
 </div>

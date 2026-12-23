@@ -19,13 +19,16 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
@@ -201,11 +204,13 @@ class AiShellFlowIntegrationTest {
         assertThat(record.path("segmentNo").asInt()).isEqualTo(1);
         assertThat(record.path("mediaType").asText()).isEqualTo("IMAGE");
         assertThat(record.path("url").asText()).startsWith("http://localhost:8080/api/files/tasks/" + taskId + "/");
+        assertThat(record.path("url").asText()).contains("exp=").contains("sig=");
         String objectKey = record.path("objectKey").asText();
         assertThat(Files.isRegularFile(Path.of("target/test-data/storage").resolve(objectKey))).isTrue();
 
-        // 产物永久 URL 可访问（转存后的本地文件）
-        ApiResponse file = get("/api/files/" + objectKey, null);
+        // 未签名直链不可访问，签名链接可下载（转存后的本地文件）
+        assertThat(get("/api/files/" + objectKey, null).status()).isEqualTo(401);
+        ApiResponse file = getSigned(record.path("url").asText());
         assertThat(file.status()).isEqualTo(200);
         assertThat(file.raw()).contains("<svg");
 
@@ -232,6 +237,182 @@ class AiShellFlowIntegrationTest {
         assertThat(get("/api/records?page=0&size=10", bobToken).body().path("total").asLong()).isZero();
         // bob 不能确认 alice 的草稿（已确认的草稿对 bob 而言不存在）
         assertThat(postJson("/api/prompt/confirm", bobToken, mapOf("draftId", draftB)).status()).isEqualTo(404);
+    }
+
+    @Test
+    void deletionMovesRecordToTrashThenPurgesObject() throws Exception {
+        String token = registerAndLogin("deleteuser", "Passw0rd!");
+        long userId = get("/api/auth/me", token).body().path("id").asLong();
+        rechargeViaNotify(userId, token, "10.00", "TRADE-DELETE-1");
+
+        ApiResponse optimize = postJson("/api/prompt/optimize", token, mapOf(
+                "originText", "海边灯塔的黄昏剪影",
+                "taskType", "IMAGE",
+                "modelVersion", "seedream-5.0"));
+        long draftId = optimize.body().path("draftId").asLong();
+        long taskId = postJson("/api/prompt/confirm", token, mapOf("draftId", draftId))
+                .body().path("taskId").asLong();
+        taskExecutionService.dispatchQueued();
+        taskExecutionService.pollRunning();
+
+        JsonNode record = get("/api/tasks/" + taskId, token).body().path("records").get(0);
+        long recordId = record.path("id").asLong();
+        String objectKey = record.path("objectKey").asText();
+        String signedUrl = record.path("url").asText();
+        Path stored = Path.of("target/test-data/storage").resolve(objectKey);
+        assertThat(Files.isRegularFile(stored)).isTrue();
+        assertThat(get("/api/files/" + objectKey, null).status()).isEqualTo(401);
+        assertThat(getSigned(signedUrl).status()).isEqualTo(200);
+
+        // 未入回收站不允许彻底删除
+        assertThat(delete("/api/records/" + recordId, token).status()).isEqualTo(400);
+
+        // 移入回收站：产物与任务描述一起从历史列表消失，回收站可见且带描述，文件仍保留
+        assertThat(postJson("/api/records/" + recordId + "/trash", token, mapOf()).status()).isEqualTo(200);
+        assertThat(get("/api/records?page=0&size=10", token).body().path("total").asLong()).isZero();
+        assertThat(get("/api/tasks", token).body().path("total").asLong()).isZero();
+        assertThat(get("/api/tasks/" + taskId, token).status()).isEqualTo(404);
+        JsonNode trashed = get("/api/records/trash?page=0&size=10", token).body().path("items").get(0);
+        assertThat(trashed.path("prompt").asText()).contains("海边灯塔的黄昏剪影");
+        assertThat(Files.isRegularFile(stored)).isTrue();
+
+        // 其他用户不能查看或操作该记录
+        assertThat(postJson("/api/auth/register", null,
+                mapOf("username", "deleteeve", "password", "Passw0rd!")).status()).isEqualTo(201);
+        String eveToken = postJson("/api/auth/login", null,
+                mapOf("account", "deleteeve", "password", "Passw0rd!")).body().path("token").asText();
+        assertThat(postJson("/api/records/" + recordId + "/trash", eveToken, mapOf()).status()).isEqualTo(404);
+        assertThat(delete("/api/records/" + recordId, eveToken).status()).isEqualTo(404);
+        assertThat(get("/api/records/trash?page=0&size=10", eveToken).body().path("total").asLong()).isZero();
+
+        // 回收站中再次确认删除：清理对象存储文件并删除记录与任务描述
+        assertThat(delete("/api/records/" + recordId, token).status()).isEqualTo(200);
+        assertThat(Files.exists(stored)).isFalse();
+        assertThat(get("/api/records/trash?page=0&size=10", token).body().path("total").asLong()).isZero();
+        assertThat(get("/api/tasks/" + taskId, token).status()).isEqualTo(404);
+        assertThat(aiTaskRepository.findById(taskId)).isEmpty();
+        assertThat(getSigned(signedUrl).status()).isEqualTo(404);
+    }
+
+    @Test
+    void restoreRecordFromTrashBringsBackDescriptionAndHistory() throws Exception {
+        String token = registerAndLogin("restoreuser", "Passw0rd!");
+        long userId = get("/api/auth/me", token).body().path("id").asLong();
+        rechargeViaNotify(userId, token, "10.00", "TRADE-RESTORE-1");
+
+        ApiResponse optimize = postJson("/api/prompt/optimize", token, mapOf(
+                "originText", "清晨薄雾中的白鹤",
+                "taskType", "IMAGE",
+                "modelVersion", "seedream-5.0"));
+        long draftId = optimize.body().path("draftId").asLong();
+        long taskId = postJson("/api/prompt/confirm", token, mapOf("draftId", draftId))
+                .body().path("taskId").asLong();
+        taskExecutionService.dispatchQueued();
+        taskExecutionService.pollRunning();
+
+        JsonNode record = get("/api/tasks/" + taskId, token).body().path("records").get(0);
+        long recordId = record.path("id").asLong();
+        String signedUrl = record.path("url").asText();
+        Path stored = Path.of("target/test-data/storage").resolve(record.path("objectKey").asText());
+
+        assertThat(postJson("/api/records/" + recordId + "/trash", token, mapOf()).status()).isEqualTo(200);
+        assertThat(get("/api/tasks", token).body().path("total").asLong()).isZero();
+        assertThat(get("/api/records/trash?page=0&size=10", token).body().path("total").asLong()).isEqualTo(1);
+
+        // 其他用户不能还原
+        assertThat(postJson("/api/auth/register", null,
+                mapOf("username", "restoreeve", "password", "Passw0rd!")).status()).isEqualTo(201);
+        String eveToken = postJson("/api/auth/login", null,
+                mapOf("account", "restoreeve", "password", "Passw0rd!")).body().path("token").asText();
+        assertThat(postJson("/api/records/" + recordId + "/restore", eveToken, mapOf()).status()).isEqualTo(404);
+
+        // 还原：产物与任务描述一起回到历史列表，文件与签名链接仍有效
+        ApiResponse restored = postJson("/api/records/" + recordId + "/restore", token, mapOf());
+        assertThat(restored.status()).isEqualTo(200);
+        assertThat(restored.body().path("prompt").asText()).contains("清晨薄雾中的白鹤");
+        assertThat(get("/api/tasks", token).body().path("total").asLong()).isEqualTo(1);
+        JsonNode detail = get("/api/tasks/" + taskId, token).body();
+        assertThat(detail.path("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(detail.path("prompt").asText()).contains("清晨薄雾中的白鹤");
+        assertThat(detail.path("records").size()).isEqualTo(1);
+        assertThat(get("/api/records?page=0&size=10", token).body().path("total").asLong()).isEqualTo(1);
+        assertThat(get("/api/records/trash?page=0&size=10", token).body().path("total").asLong()).isZero();
+        assertThat(Files.isRegularFile(stored)).isTrue();
+        assertThat(getSigned(signedUrl).status()).isEqualTo(200);
+
+        // 非回收站记录不可重复还原
+        assertThat(postJson("/api/records/" + recordId + "/restore", token, mapOf()).status()).isEqualTo(400);
+
+        // 还原后再删除并彻底删除，仍可正常清理
+        assertThat(postJson("/api/records/" + recordId + "/trash", token, mapOf()).status()).isEqualTo(200);
+        assertThat(delete("/api/records/" + recordId, token).status()).isEqualTo(200);
+        assertThat(Files.exists(stored)).isFalse();
+        assertThat(aiTaskRepository.findById(taskId)).isEmpty();
+    }
+
+    @Test
+    void deletingTaskMovesDescriptionAndAllRecordsToTrashThenPurges() throws Exception {
+        String token = registerAndLogin("tasktrashuser", "Passw0rd!");
+        long userId = get("/api/auth/me", token).body().path("id").asLong();
+        rechargeViaNotify(userId, token, "50.00", "TRADE-TASK-TRASH-1");
+
+        ApiResponse optimize = postJson("/api/prompt/optimize", token, mapOf(
+                "originText", "雨夜霓虹街道的赛博漫剧",
+                "taskType", "COMIC",
+                "modelVersion", "seedance-2.5",
+                "duration", 15,
+                "segmentDuration", 5));
+        long draftId = optimize.body().path("draftId").asLong();
+        long taskId = postJson("/api/prompt/confirm", token, mapOf("draftId", draftId, "segmentDuration", 5))
+                .body().path("taskId").asLong();
+        taskExecutionService.dispatchQueued();
+        taskExecutionService.pollRunning();
+
+        JsonNode records = get("/api/tasks/" + taskId, token).body().path("records");
+        assertThat(records.size()).isEqualTo(3);
+        List<Path> storedFiles = new ArrayList<>();
+        for (JsonNode record : records) {
+            storedFiles.add(Path.of("target/test-data/storage").resolve(record.path("objectKey").asText()));
+        }
+        assertThat(storedFiles).allMatch(Files::isRegularFile);
+
+        // 其他用户不能删除该任务
+        assertThat(postJson("/api/auth/register", null,
+                mapOf("username", "tasktrasheve", "password", "Passw0rd!")).status()).isEqualTo(201);
+        String eveToken = postJson("/api/auth/login", null,
+                mapOf("account", "tasktrasheve", "password", "Passw0rd!")).body().path("token").asText();
+        assertThat(postJson("/api/tasks/" + taskId + "/trash", eveToken, mapOf()).status()).isEqualTo(404);
+
+        // 删除整个任务：任务描述与所有分镜一起进入回收站，文件仍保留
+        assertThat(postJson("/api/tasks/" + taskId + "/trash", token, mapOf()).status()).isEqualTo(200);
+        assertThat(get("/api/tasks", token).body().path("total").asLong()).isZero();
+        assertThat(get("/api/tasks/" + taskId, token).status()).isEqualTo(404);
+        assertThat(get("/api/records?page=0&size=10", token).body().path("total").asLong()).isZero();
+        JsonNode trashed = get("/api/records/trash?page=0&size=100", token).body();
+        assertThat(trashed.path("total").asLong()).isEqualTo(3);
+        for (JsonNode item : trashed.path("items")) {
+            assertThat(item.path("prompt").asText()).contains("雨夜霓虹街道的赛博漫剧");
+        }
+        assertThat(storedFiles).allMatch(Files::isRegularFile);
+
+        // 部分还原：只还原其中一段，任务描述随该段回到历史列表，其余两段留在回收站
+        long firstRecordId = trashed.path("items").get(0).path("id").asLong();
+        assertThat(postJson("/api/records/" + firstRecordId + "/restore", token, mapOf()).status()).isEqualTo(200);
+        assertThat(get("/api/tasks", token).body().path("total").asLong()).isEqualTo(1);
+        JsonNode restoredDetail = get("/api/tasks/" + taskId, token).body();
+        assertThat(restoredDetail.path("prompt").asText()).contains("雨夜霓虹街道的赛博漫剧");
+        assertThat(restoredDetail.path("records").size()).isEqualTo(1);
+        assertThat(get("/api/records/trash?page=0&size=100", token).body().path("total").asLong()).isEqualTo(2);
+        assertThat(postJson("/api/records/" + firstRecordId + "/trash", token, mapOf()).status()).isEqualTo(200);
+        assertThat(get("/api/records/trash?page=0&size=100", token).body().path("total").asLong()).isEqualTo(3);
+
+        // 逐个彻底删除：最后一条删完后任务描述行也一并物理删除
+        for (JsonNode item : trashed.path("items")) {
+            assertThat(delete("/api/records/" + item.path("id").asLong(), token).status()).isEqualTo(200);
+        }
+        assertThat(storedFiles).noneMatch(Files::exists);
+        assertThat(get("/api/records/trash?page=0&size=100", token).body().path("total").asLong()).isZero();
+        assertThat(aiTaskRepository.findById(taskId)).isEmpty();
     }
 
     @Test
@@ -343,6 +524,51 @@ class AiShellFlowIntegrationTest {
         assertThat(weak.status()).isEqualTo(400);
     }
 
+    @Test
+    void signedFileSupportsRangeRequests() throws Exception {
+        String token = registerAndLogin("rangeuser", "Passw0rd!");
+        long userId = get("/api/auth/me", token).body().path("id").asLong();
+        rechargeViaNotify(userId, token, "10.00", "TRADE-RANGE-1");
+
+        ApiResponse optimize = postJson("/api/prompt/optimize", token, mapOf(
+                "originText", "清晨薄雾中的山谷",
+                "taskType", "IMAGE",
+                "modelVersion", "seedream-5.0"));
+        long draftId = optimize.body().path("draftId").asLong();
+        long taskId = postJson("/api/prompt/confirm", token, mapOf("draftId", draftId))
+                .body().path("taskId").asLong();
+        taskExecutionService.dispatchQueued();
+        taskExecutionService.pollRunning();
+
+        JsonNode record = get("/api/tasks/" + taskId, token).body().path("records").get(0);
+        String signedUrl = record.path("url").asText();
+        String objectKey = record.path("objectKey").asText();
+        long length = Files.size(Path.of("target/test-data/storage").resolve(objectKey));
+        assertThat(length).isGreaterThan(10);
+
+        ApiResponse full = getSigned(signedUrl);
+        assertThat(full.status()).isEqualTo(200);
+        assertThat(full.raw()).contains("<svg");
+        assertThat(full.headers().firstValue("Accept-Ranges")).contains("bytes");
+
+        ApiResponse partial = getRange(signedUrl, "bytes=0-9");
+        assertThat(partial.status()).isEqualTo(206);
+        assertThat(partial.headers().firstValue("Content-Range")).contains("bytes 0-9/" + length);
+        assertThat(partial.raw()).isEqualTo(full.raw().substring(0, 10));
+
+        ApiResponse suffix = getRange(signedUrl, "bytes=-5");
+        assertThat(suffix.status()).isEqualTo(206);
+        assertThat(suffix.headers().firstValue("Content-Range"))
+                .contains("bytes " + (length - 5) + "-" + (length - 1) + "/" + length);
+
+        ApiResponse unsatisfiable = getRange(signedUrl, "bytes=" + length + "-");
+        assertThat(unsatisfiable.status()).isEqualTo(416);
+        assertThat(unsatisfiable.headers().firstValue("Content-Range")).contains("bytes */" + length);
+
+        // 未签名链接即使带 Range 也必须拒绝
+        assertThat(getRange("/api/files/" + objectKey, "bytes=0-9").status()).isEqualTo(401);
+    }
+
     /* ---------------- 测试辅助 ---------------- */
 
     private String registerAndLogin(String username, String password) throws Exception {
@@ -419,6 +645,30 @@ class AiShellFlowIntegrationTest {
         return send(builder.build());
     }
 
+    /** 签名 URL 里的域名是配置的对外前缀，测试需改回随机端口的实际地址。 */
+    private ApiResponse getSigned(String signedUrl) throws Exception {
+        URI target = URI.create(signedUrl);
+        return get(target.getRawPath() + "?" + target.getRawQuery(), null);
+    }
+
+    private ApiResponse getRange(String signedUrlOrPath, String range) throws Exception {
+        URI target = URI.create(signedUrlOrPath);
+        String path = target.getRawPath() + (target.getRawQuery() == null ? "" : "?" + target.getRawQuery());
+        HttpRequest request = HttpRequest.newBuilder(uri(path))
+                .header("Range", range)
+                .GET()
+                .build();
+        return send(request);
+    }
+
+    private ApiResponse delete(String path, String token) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(uri(path)).DELETE();
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
+        }
+        return send(builder.build());
+    }
+
     private ApiResponse send(HttpRequest request) throws Exception {
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         JsonNode node = null;
@@ -430,7 +680,8 @@ class AiShellFlowIntegrationTest {
                 // 非 JSON 响应（如纯文本回调应答）
             }
         }
-        return new ApiResponse(response.statusCode(), body, node == null ? jsonMapper.createObjectNode() : node);
+        return new ApiResponse(response.statusCode(), body,
+                node == null ? jsonMapper.createObjectNode() : node, response.headers());
     }
 
     private URI uri(String path) {
@@ -438,6 +689,6 @@ class AiShellFlowIntegrationTest {
         return URI.create("http://localhost:" + port + path);
     }
 
-    private record ApiResponse(int status, String raw, JsonNode body) {
+    private record ApiResponse(int status, String raw, JsonNode body, HttpHeaders headers) {
     }
 }
