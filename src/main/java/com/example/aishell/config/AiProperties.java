@@ -27,6 +27,8 @@ public class AiProperties {
     private String chatPath = "/v1/chat/completions";
     private String imagePath = "/api/v3/images/generations";
     private String videoPath = "/api/v3/contents/generations/tasks";
+    /** 文字生成图片专用网关：与视频/漫剧、优化模型分离，留空时仍走千星图片接口。 */
+    private Image image = new Image();
 
     public String getProvider() {
         return provider;
@@ -130,5 +132,58 @@ public class AiProperties {
 
     public void setVideoPath(String videoPath) {
         this.videoPath = videoPath;
+    }
+
+    public Image getImage() {
+        return image;
+    }
+
+    public void setImage(Image image) {
+        this.image = image;
+    }
+
+    /** 文字生成图片独立配置（OpenAI 兼容 /images/generations，支持 url 与 b64_json）。 */
+    public static class Image {
+
+        private String baseUrl = "";
+        private String apiKey = "";
+        private String model = "gpt-image-2";
+        private String path = "/images/generations";
+
+        public boolean isEnabled() {
+            return baseUrl != null && !baseUrl.isBlank() && apiKey != null && !apiKey.isBlank();
+        }
+
+        public String getBaseUrl() {
+            return baseUrl;
+        }
+
+        public void setBaseUrl(String baseUrl) {
+            this.baseUrl = baseUrl;
+        }
+
+        public String getApiKey() {
+            return apiKey;
+        }
+
+        public void setApiKey(String apiKey) {
+            this.apiKey = apiKey;
+        }
+
+        public String getModel() {
+            return model;
+        }
+
+        public void setModel(String model) {
+            this.model = model;
+        }
+
+        public String getPath() {
+            return path;
+        }
+
+        public void setPath(String path) {
+            this.path = path;
+        }
     }
 }

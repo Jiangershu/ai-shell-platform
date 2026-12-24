@@ -12,6 +12,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice(basePackages = "com.example.aishell")
@@ -65,10 +66,40 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(body);
     }
 
+    /**
+     * 浏览器在播放视频/预览图片时主动断开流式响应（拖动进度条、切换预览、关闭页面等）属于正常现象，
+     * 不按系统异常处理，也不尝试再写入 JSON 错误体（此时响应 Content-Type 已固定为 video/mp4 等）。
+     */
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public ResponseEntity<Void> handleClientDisconnect(AsyncRequestNotUsableException ex) {
+        log.debug("客户端已断开产物流式响应：{}", ex.getMessage());
+        return ResponseEntity.noContent().build();
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleUnexpected(Exception ex) {
+        if (isClientDisconnect(ex)) {
+            log.debug("客户端已断开连接：{}", ex.getMessage());
+            return ResponseEntity.noContent().build();
+        }
         log.error("未处理的系统异常", ex);
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "系统内部错误：" + ex.getMessage());
+    }
+
+    private boolean isClientDisconnect(Throwable ex) {
+        for (Throwable current = ex; current != null; current = current.getCause()) {
+            String name = current.getClass().getName();
+            if (name.contains("ClientAbortException")) {
+                return true;
+            }
+            String message = current.getMessage();
+            if (message != null && (message.contains("Connection reset by peer")
+                    || message.contains("Broken pipe")
+                    || message.contains("中止了一个已建立的连接"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private ResponseEntity<Map<String, Object>> error(HttpStatus status, String message) {

@@ -23,7 +23,11 @@ public class ModelGatewayConfig {
             return new MockModelGateway(properties, jsonMapper);
         }
         if ("live".equalsIgnoreCase(provider) || "ark".equalsIgnoreCase(provider)) {
-            return new ArkModelGateway(properties, jsonMapper);
+            ArkModelGateway ark = new ArkModelGateway(properties, jsonMapper);
+            if (properties.getImage() != null && properties.getImage().isEnabled()) {
+                return new DelegatingImageModelGateway(properties, jsonMapper, ark);
+            }
+            return ark;
         }
         throw new BusinessException("不支持的 app.ai.provider：" + provider + "，可选 mock / live");
     }

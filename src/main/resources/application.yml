@@ -78,6 +78,13 @@ app:
       seedance-2.0: doubao-seedance-2-0-260128
       seedance-2.5: doubao-seedance-2-5-260628
       seedance-2.6: doubao-seedance-2-5-flash-261115
+    # 文字生成图片独立网关：仅 IMAGE 任务生效，视频/漫剧与 AI 优化提示词仍走千星；
+    # 同时设置 IMAGE_BASE_URL 与 IMAGE_API_KEY 后启用，留空则回退千星图片接口
+    image:
+      base-url: ${IMAGE_BASE_URL:}
+      api-key: ${IMAGE_API_KEY:}
+      model: ${IMAGE_MODEL:gpt-image-2}
+      path: ${IMAGE_PATH:/images/generations}
   storage:
     # 开发兜底：本地磁盘存储；生产（application-mysql.yml）默认切到 S3 兼容对象存储
     provider: ${STORAGE_PROVIDER:local}
