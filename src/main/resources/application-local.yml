@@ -1,0 +1,10 @@
+# 本地真实调用千星模型网关配置（仅本地使用，已加入 .gitignore，请勿提交到版本库）
+# application.yml 已将 local 设为默认 profile，IDEA 直接运行即可加载本文件
+app:
+  ai:
+    provider: ${AI_PROVIDER:live}
+    api-key: EFCRyRLin0qMAnbibGwfcnEvont4A5Pr
+    image:
+      base-url: https://llm.xiaofeibs.com/v1
+      api-key: sk-lkerflhdsjkghktjxhgbkxtfhgir455444dsfkrdjl
+      model: gpt-image-2
