@@ -74,8 +74,9 @@ public class AiTask {
     @Column(name = "error_message", length = 512)
     private String errorMessage;
 
-    /** 扩展信息 JSON，例如漫剧分镜配置 {"totalDuration":15,"segmentDuration":5,"segments":3}。 */
-    @Column(name = "extra_json", length = 4000)
+    /** 扩展信息 JSON，漫剧保存分镜执行计划（含逐段时长、提示词与状态）。 */
+    @Lob
+    @Column(name = "extra_json")
     private String extraJson;
 
     /** 是否已移入回收站：0否 1是（任务描述随产物一起进入回收站） */

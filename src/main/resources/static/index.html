@@ -101,19 +101,30 @@
                     </select>
                 </label>
             </div>
-            <label class="block-label">原始文字描述
+            <p id="modelDurationHint" class="hint model-hint"></p>
+            <label class="block-label">文字描述
                 <textarea id="originText" rows="4"
                           placeholder="描述你想生成的画面，例如：夜晚的赛博朋克城市街道，霓虹灯倒映在雨后的路面上"></textarea>
             </label>
+            <div class="optimize-row">
+                <button id="optimizeBtn" type="button" class="btn primary">AI优化提示词</button>
+            </div>
+            <div id="storyboardPanel" class="storyboard-panel hidden">
+                <div class="storyboard-head">
+                    <strong>漫剧分镜表</strong>
+                    <span class="hint">每个分镜为一次独立 Seedance 调用，可直接调整单镜时长与镜头描述；各镜时长之和需等于总时长，总积分不变</span>
+                    <button id="resetStoryboardBtn" type="button" class="link-btn">按参考时长重新均分</button>
+                </div>
+                <div id="storyboardRows" class="storyboard-rows"></div>
+            </div>
             <div class="actions">
-                <button id="optimizeBtn" class="btn primary">AI优化提示词</button>
                 <button id="directGenerateBtn" type="button" class="btn ghost">直接生成</button>
-                <span class="hint">AI优化提示词按 <strong id="optimizeModelHint">kimi-k3.1-pro</strong> 实际 token 用量扣积分（输入 <span id="optimizeInputHint">1,950</span> / 输出 <span id="optimizeOutputHint">10,200</span> 积分每百万 tokens）；直接生成不消耗优化积分。优化结果可粘回上方继续优化，确认生成时再按模型扣减积分（充值比例 1 元 = <span id="pointsPerYuanHint">100</span> 积分）</span>
+                <span class="hint">AI优化提示词按 <strong id="optimizeModelHint">kimi-k3.1-pro</strong> 实际 token 用量扣积分（输入 <span id="optimizeInputHint">1,950</span> / 输出 <span id="optimizeOutputHint">10,200</span> 积分每百万 tokens）并按剧情重新拆镜；直接生成不消耗优化积分，使用上方已填写的文字描述与分镜表（漫剧可只填分镜表）。优化结果可粘回上方继续优化，确认生成时再按模型扣减积分（充值比例 1 元 = <span id="pointsPerYuanHint">100</span> 积分）</span>
             </div>
 
             <div id="draftPanel" class="draft-panel hidden">
                 <div class="draft-head">
-                    <h3>AI优化后的提示词</h3>
+                    <h3 id="draftTitle">AI优化后的提示词</h3>
                     <span id="draftMeta" class="tag"></span>
                 </div>
                 <textarea id="optimizedText" rows="4"></textarea>

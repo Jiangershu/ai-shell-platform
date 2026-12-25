@@ -381,8 +381,7 @@ class AiShellFlowIntegrationTest {
         long draftId = optimize.body().path("draftId").asLong();
         long taskId = postJson("/api/prompt/confirm", token, mapOf("draftId", draftId, "segmentDuration", 5))
                 .body().path("taskId").asLong();
-        taskExecutionService.dispatchQueued();
-        taskExecutionService.pollRunning();
+        runUntilTerminal(taskId);
 
         JsonNode records = get("/api/tasks/" + taskId, token).body().path("records");
         assertThat(records.size()).isEqualTo(3);
@@ -460,8 +459,7 @@ class AiShellFlowIntegrationTest {
         assertThat(confirm.body().path("balance").decimalValue())
                 .isEqualByComparingTo(new BigDecimal("5000.00").subtract(comicOptimizeCost).subtract(new BigDecimal("3405.00")));
 
-        taskExecutionService.dispatchQueued();
-        taskExecutionService.pollRunning();
+        runUntilTerminal(taskId);
 
         ApiResponse detail = get("/api/tasks/" + taskId, token);
         assertThat(detail.body().path("status").asText()).isEqualTo("SUCCEEDED");
@@ -475,6 +473,51 @@ class AiShellFlowIntegrationTest {
         }
         assertThat(aiTaskRepository.findById(taskId).orElseThrow().getExtraJson())
                 .contains("\"segments\":3").contains("\"segmentDuration\":5");
+    }
+
+    @Test
+    void comicConfirmAcceptsNonUniformStoryboardAndGeneratesOneVideoPerSegment() throws Exception {
+        String token = registerAndLogin("comicplanuser", "Passw0rd!");
+        long userId = get("/api/auth/me", token).body().path("id").asLong();
+        rechargeViaNotify(userId, token, "50.00", "TRADE-COMIC-PLAN-1");
+
+        ApiResponse optimize = postJson("/api/prompt/optimize", token, mapOf(
+                "originText", "女孩在雨夜霓虹街道奔跑并回头望向身后的鹿",
+                "taskType", "COMIC",
+                "modelVersion", "seedance-2.0",
+                "duration", 15,
+                "segmentDuration", 5));
+        assertThat(optimize.status()).isEqualTo(200);
+        assertThat(optimize.body().path("storyboardJson").asText()).contains("\"segments\"");
+        long draftId = optimize.body().path("draftId").asLong();
+
+        String storyboardJson = """
+                {"segments":[
+                  {"no":1,"duration":10,"prompt":"远景：女孩在雨夜街道向前奔跑，霓虹倒影拉长"},
+                  {"no":2,"duration":5,"prompt":"近景：女孩回身，发光鹿从巷口缓缓走出"}
+                ]}""";
+        ApiResponse confirm = postJson("/api/prompt/confirm", token, mapOf(
+                "draftId", draftId, "segmentDuration", 5, "storyboardJson", storyboardJson));
+        assertThat(confirm.status()).as(confirm.raw()).isEqualTo(200);
+        long taskId = confirm.body().path("taskId").asLong();
+        // Seedance 2.0 = 150 积分/秒 × 15 秒 = 2250 积分，分镜非均分不改变总价
+        assertThat(confirm.body().path("costAmount").decimalValue()).isEqualByComparingTo("2250.0000");
+
+        runUntilTerminal(taskId);
+        ApiResponse detail = get("/api/tasks/" + taskId, token);
+        assertThat(detail.body().path("status").asText()).isEqualTo("SUCCEEDED");
+        JsonNode records = detail.body().path("records");
+        assertThat(records.size()).isEqualTo(2);
+        assertThat(records.get(0).path("segmentNo").asInt()).isEqualTo(1);
+        assertThat(records.get(0).path("duration").asInt()).isEqualTo(10);
+        assertThat(records.get(0).path("url").asText()).contains("/seg-1.svg");
+        assertThat(records.get(1).path("segmentNo").asInt()).isEqualTo(2);
+        assertThat(records.get(1).path("duration").asInt()).isEqualTo(5);
+        assertThat(records.get(1).path("url").asText()).contains("/seg-2.svg");
+        String extra = aiTaskRepository.findById(taskId).orElseThrow().getExtraJson();
+        assertThat(extra).contains("\"planning\":\"AI_STORYBOARD\"")
+                .contains("\"status\":\"SUCCEEDED\"")
+                .contains("发光鹿从巷口缓缓走出");
     }
 
     @Test
@@ -721,6 +764,97 @@ class AiShellFlowIntegrationTest {
     }
 
     @Test
+    void directComicPreparesEditableStoryboardWithoutAiOptimization() throws Exception {
+        String token = registerAndLogin("comicdirectuser", "Passw0rd!");
+        long userId = get("/api/auth/me", token).body().path("id").asLong();
+        rechargeViaNotify(userId, token, "30", "COMIC-DIRECT-001");
+        String text = "雪夜古城，红衣少女提灯走过石桥";
+
+        ApiResponse prepared = postJson("/api/prompt/storyboard", token, mapOf(
+                "originText", text,
+                "taskType", "COMIC",
+                "modelVersion", "seedance-2.0",
+                "duration", 15,
+                "segmentDuration", 5,
+                "aspectRatio", "16:9"));
+        assertThat(prepared.status()).isEqualTo(200);
+        assertThat(prepared.body().path("optimizeCost").decimalValue()).isEqualByComparingTo("0");
+        assertThat(prepared.body().path("promptTokens").asLong()).isZero();
+        assertThat(prepared.body().path("completionTokens").asLong()).isZero();
+        assertThat(prepared.body().path("optimizedText").asText()).isEqualTo(text);
+        assertThat(prepared.body().path("segmentCount").asInt()).isEqualTo(3);
+        assertThat(prepared.body().path("estimatedCost").decimalValue()).isEqualByComparingTo("2250.00");
+        assertThat(prepared.body().path("balanceAfter").decimalValue()).isEqualByComparingTo("3000.00");
+        JsonNode initialSegments = jsonMapper.readTree(prepared.body().path("storyboardJson").asText()).path("segments");
+        assertThat(initialSegments.size()).isEqualTo(3);
+        assertThat(initialSegments.get(0).path("duration").asInt()).isEqualTo(5);
+        long draftId = prepared.body().path("draftId").asLong();
+        assertThat(promptDraftRepository.findById(draftId).orElseThrow().getStatus()).isEqualTo(DraftStatus.DRAFT);
+
+        // 用户不经过 AI 优化，直接把分镜改成非均分 5 + 4 + 6 秒并逐镜改写描述
+        String customStoryboard = "{\"segments\":["
+                + "{\"no\":1,\"duration\":5,\"prompt\":\"远景：雪夜古城与石桥\"},"
+                + "{\"no\":2,\"duration\":4,\"prompt\":\"近景：少女提灯回眸\"},"
+                + "{\"no\":3,\"duration\":6,\"prompt\":\"特写：灯火映照笑意\"}]}";
+        ApiResponse confirmed = postJson("/api/prompt/confirm", token, mapOf(
+                "draftId", draftId,
+                "segmentDuration", 5,
+                "optimizedText", text,
+                "aspectRatio", "16:9",
+                "storyboardJson", customStoryboard));
+        assertThat(confirmed.status()).isEqualTo(200);
+        long taskId = confirmed.body().path("taskId").asLong();
+        assertThat(confirmed.body().path("costAmount").decimalValue()).isEqualByComparingTo("2250.00");
+        assertThat(currentBalance("comicdirectuser")).isEqualByComparingTo("750.00");
+
+        runUntilTerminal(taskId);
+        JsonNode records = get("/api/tasks/" + taskId, token).body().path("records");
+        assertThat(records.size()).isEqualTo(3);
+        assertThat(records.get(0).path("duration").asInt()).isEqualTo(5);
+        assertThat(records.get(1).path("duration").asInt()).isEqualTo(4);
+        assertThat(records.get(2).path("duration").asInt()).isEqualTo(6);
+        assertThat(aiTaskRepository.findById(taskId).orElseThrow().getExtraJson())
+                .contains("远景：雪夜古城与石桥").contains("\"planning\":\"AI_STORYBOARD\"");
+    }
+
+    @Test
+    void directComicAllowsStoryboardOnlyWithoutMainDescription() throws Exception {
+        String token = registerAndLogin("storyboardonly", "Passw0rd!");
+        long userId = get("/api/auth/me", token).body().path("id").asLong();
+        rechargeViaNotify(userId, token, "30", "STORYBOARD-ONLY-001");
+
+        String customStoryboard = "{\"segments\":["
+                + "{\"no\":1,\"duration\":5,\"prompt\":\"镜一：红衣少女走上石桥\"},"
+                + "{\"no\":2,\"duration\":5,\"prompt\":\"镜二：桥下灯火渐次亮起\"},"
+                + "{\"no\":3,\"duration\":5,\"prompt\":\"镜三：远处钟楼敲响午夜\"}]}";
+        ApiResponse direct = postJson("/api/prompt/direct", token, mapOf(
+                "originText", "",
+                "taskType", "COMIC",
+                "modelVersion", "seedance-2.0",
+                "duration", 15,
+                "segmentDuration", 5,
+                "aspectRatio", "16:9",
+                "storyboardJson", customStoryboard));
+        assertThat(direct.status()).isEqualTo(200);
+        long taskId = direct.body().path("taskId").asLong();
+        AiTask task = aiTaskRepository.findById(taskId).orElseThrow();
+        assertThat(task.getPrompt()).contains("镜一：红衣少女走上石桥").contains("镜三：远处钟楼敲响午夜");
+        assertThat(task.getExtraJson()).contains("红衣少女走上石桥");
+
+        runUntilTerminal(taskId);
+        assertThat(get("/api/tasks/" + taskId, token).body().path("records").size()).isEqualTo(3);
+
+        // 图片/视频仍必须有文字描述
+        assertThat(postJson("/api/prompt/direct", token, mapOf(
+                "originText", " ", "taskType", "IMAGE", "modelVersion", "seedream-5.0"
+        )).status()).isEqualTo(400);
+        assertThat(postJson("/api/prompt/direct", token, mapOf(
+                "originText", " ", "taskType", "COMIC", "modelVersion", "seedance-2.0",
+                "duration", 15, "segmentDuration", 5
+        )).status()).isEqualTo(400);
+    }
+
+    @Test
     void durationLimitsPreventOversizedGeneration() throws Exception {
         String token = registerAndLogin("durationuser", "Passw0rd!");
         Map<String, Object> base = mapOf("originText", "雨夜霓虹街道", "taskType", "VIDEO",
@@ -743,17 +877,78 @@ class AiShellFlowIntegrationTest {
         Map<String, Object> comic = new LinkedHashMap<>(base);
         comic.put("taskType", "COMIC");
         comic.put("modelVersion", "seedance-2.0");
-        comic.put("duration", 61);
-        comic.put("segmentDuration", 5);
+        comic.put("duration", 16);
+        comic.put("segmentDuration", 4);
         ApiResponse comicTooLong = postJson("/api/prompt/direct", token, comic);
         assertThat(comicTooLong.status()).isEqualTo(400);
-        assertThat(comicTooLong.raw()).contains("5-60");
+        assertThat(comicTooLong.raw()).contains("5-15");
 
-        comic.put("duration", 20);
+        comic.put("duration", 15);
         comic.put("segmentDuration", 20);
         ApiResponse comicBadSegment = postJson("/api/prompt/direct", token, comic);
         assertThat(comicBadSegment.status()).isEqualTo(400);
         assertThat(comicBadSegment.raw()).contains("4-15");
+    }
+
+    @Test
+    void allFiveSeedanceModelsAreExposedWithRealDurationsAndPricing() throws Exception {
+        ApiResponse models = get("/api/models", null);
+        assertThat(models.status()).isEqualTo(200);
+        Map<String, Integer> expectedDurations = Map.of(
+                "seedance-2.0", 15,
+                "seedance-2.0-fast", 15,
+                "seedance-2.0-mini", 15,
+                "seedance-2.5", 30,
+                "seedance-2.6", 30);
+        for (String taskType : List.of("VIDEO", "COMIC")) {
+            List<JsonNode> filtered = new ArrayList<>();
+            for (JsonNode item : models.body()) {
+                if (taskType.equals(item.path("taskType").asText())) {
+                    filtered.add(item);
+                }
+            }
+            assertThat(filtered).hasSize(5);
+            for (JsonNode item : filtered) {
+                assertThat(expectedDurations).containsEntry(item.path("version").asText(),
+                        item.path("maxDurationSeconds").asInt());
+            }
+        }
+
+        ApiResponse pricing = get("/api/pricing", null);
+        assertThat(pricing.body().path("videoPerSecond").path("seedance-2.0-fast").decimalValue())
+                .isEqualByComparingTo("120");
+        assertThat(pricing.body().path("videoPerSecond").path("seedance-2.0-mini").decimalValue())
+                .isEqualByComparingTo("75");
+
+        String token = registerAndLogin("fivemodelsuser", "Passw0rd!");
+        long userId = get("/api/auth/me", token).body().path("id").asLong();
+        rechargeViaNotify(userId, token, "50.00", "TRADE-FIVE-MODELS-1");
+        Map<String, Object> base = mapOf("originText", "雨夜霓虹街道", "taskType", "VIDEO", "aspectRatio", "16:9");
+        Map<String, Object> fastTooLong = new LinkedHashMap<>(base);
+        fastTooLong.put("modelVersion", "seedance-2.0-fast");
+        fastTooLong.put("duration", 16);
+        assertThat(postJson("/api/prompt/direct", token, fastTooLong).status()).isEqualTo(400);
+
+        Map<String, Object> miniTooLong = new LinkedHashMap<>(base);
+        miniTooLong.put("modelVersion", "seedance-2.0-mini");
+        miniTooLong.put("duration", 16);
+        assertThat(postJson("/api/prompt/direct", token, miniTooLong).status()).isEqualTo(400);
+
+        Map<String, Object> fastOk = new LinkedHashMap<>(base);
+        fastOk.put("modelVersion", "seedance-2.0-fast");
+        fastOk.put("duration", 5);
+        ApiResponse fastResp = postJson("/api/prompt/direct", token, fastOk);
+        assertThat(fastResp.status()).as(fastResp.raw()).isEqualTo(200);
+        assertThat(fastResp.body().path("costAmount").decimalValue()).isEqualByComparingTo("600.00");
+
+        Map<String, Object> miniComic = new LinkedHashMap<>(fastOk);
+        miniComic.put("taskType", "COMIC");
+        miniComic.put("modelVersion", "seedance-2.0-mini");
+        miniComic.put("duration", 5);
+        miniComic.put("segmentDuration", 5);
+        ApiResponse miniResp = postJson("/api/prompt/direct", token, miniComic);
+        assertThat(miniResp.status()).isEqualTo(200);
+        assertThat(miniResp.body().path("costAmount").decimalValue()).isEqualByComparingTo("375.00");
     }
 
     @Test
@@ -797,6 +992,20 @@ class AiShellFlowIntegrationTest {
     }
 
     /* ---------------- 测试辅助 ---------------- */
+
+    /** 分镜任务逐段异步执行，循环调度直至进入终态。 */
+    private void runUntilTerminal(long taskId) throws Exception {
+        for (int i = 0; i < 100; i++) {
+            AiTask task = aiTaskRepository.findById(taskId).orElseThrow();
+            if (task.getStatus() == TaskStatus.SUCCEEDED || task.getStatus() == TaskStatus.FAILED) {
+                return;
+            }
+            taskExecutionService.dispatchQueued();
+            taskExecutionService.pollRunning();
+            Thread.sleep(100);
+        }
+        throw new AssertionError("任务未在预期时间内完成 taskId=" + taskId);
+    }
 
     private BigDecimal optimizeCostOf(JsonNode body) {
         BigDecimal expected = pricingService.optimizeCost(

@@ -9,10 +9,26 @@ import org.springframework.stereotype.Component;
 
 /**
  * 模型目录：产品层统一包装为 Seedream / Seedance 系列能力，底层按任务类型路由到对应方舟模型ID。
- * Seedance 只用于视频生成，图片生成必须走 Seedream；漫剧统一路由到 Managed Agent 模型。
+ * 视频与漫剧共用千星 Seedance 内容生成接口，完整接入模型广场已上线的 5 个 Seedance 模型。
  */
 @Component
 public class ModelCatalog {
+
+    /** 前端展示版本 → 默认真实模型 ID（与 application.yml 中 app.ai.models 一致）。 */
+    private static final Map<String, String> DEFAULT_MODEL_IDS = Map.of(
+            "seedance-2.0", "doubao-seedance-2-0-260128",
+            "seedance-2.0-fast", "doubao-seedance-2-0-fast-260128",
+            "seedance-2.0-mini", "doubao-seedance-2-0-mini-260615",
+            "seedance-2.5", "doubao-seedance-2-5-260628",
+            "seedance-2.6", "doubao-seedance-2-5-flash-261115");
+
+    /** 真实模型 ID → 单次内容生成时长上限（秒）：2.0 全系 15 秒，2.5 / 2.5-flash 为 30 秒。 */
+    private static final Map<String, Integer> MAX_DURATION_BY_MODEL_ID = Map.of(
+            "doubao-seedance-2-0-260128", 15,
+            "doubao-seedance-2-0-fast-260128", 15,
+            "doubao-seedance-2-0-mini-260615", 15,
+            "doubao-seedance-2-5-260628", 30,
+            "doubao-seedance-2-5-flash-261115", 30);
 
     private final List<ModelSpec> specs;
 
@@ -23,6 +39,8 @@ public class ModelCatalog {
         list.add(image("seedream-5.5", "Seedream 5.5", "dola-seedream-5-0-pro-260628", overrides));
         List<ModelSpec> videoSpecs = List.of(
                 video("seedance-2.0", "Seedance 2.0", "doubao-seedance-2-0-260128", overrides),
+                video("seedance-2.0-fast", "Seedance 2.0 Fast", "doubao-seedance-2-0-fast-260128", overrides),
+                video("seedance-2.0-mini", "Seedance 2.0 Mini", "doubao-seedance-2-0-mini-260615", overrides),
                 video("seedance-2.5", "Seedance 2.5", "doubao-seedance-2-5-260628", overrides),
                 video("seedance-2.6", "Seedance 2.6", "doubao-seedance-2-5-flash-261115", overrides));
         list.addAll(videoSpecs);
@@ -49,6 +67,21 @@ public class ModelCatalog {
             value = overrides.get("[" + version + "]");
         }
         return value == null || value.isBlank() ? defaultModelId : value.trim();
+    }
+
+    /** 按真实模型 ID 查询单次生成时长上限（秒）；未知自定义覆盖模型按 30 秒处理。 */
+    public static int maxDurationByModelId(String modelId) {
+        Integer seconds = MAX_DURATION_BY_MODEL_ID.get(modelId);
+        return seconds == null ? 30 : seconds;
+    }
+
+    /**
+     * 按前端展示版本查询时长上限（秒）：先映射到对应真实模型 ID，再取该模型能力上限。
+     * 视频与漫剧共用同一内容生成接口且每次仅提交一个任务，因此上限必须一致。
+     */
+    public static int maxDurationSeconds(String modelVersion) {
+        String modelId = DEFAULT_MODEL_IDS.get(modelVersion);
+        return modelId == null ? 30 : maxDurationByModelId(modelId);
     }
 
     public List<ModelSpec> list() {

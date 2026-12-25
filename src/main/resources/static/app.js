@@ -309,33 +309,60 @@
     function renderModelOptions() {
         const select = $('modelSelect');
         const options = state.models.filter((m) => m.taskType === state.taskType);
-        select.innerHTML = options.map((m) =>
-            `<option value="${escapeHtml(m.version)}">${escapeHtml(m.displayName)}</option>`
-        ).join('');
+        select.innerHTML = options.map((m) => {
+            const supports30s = Number(m.maxDurationSeconds) >= 30;
+            const suffix = supports30s ? '（支持 30 秒）' : '';
+            return `<option value="${escapeHtml(m.version)}">${escapeHtml(m.displayName)}${suffix}</option>`;
+        }).join('');
         syncDurationLimits();
+    }
+
+    /** 当前所选模型对应的真实时长上限，完全由后端按真实模型 ID 下发。 */
+    function currentModelMaxDuration() {
+        const selected = state.models.find((m) => m.taskType === state.taskType
+            && m.version === $('modelSelect').value);
+        return selected && Number(selected.maxDurationSeconds) > 0
+            ? Number(selected.maxDurationSeconds) : 15;
+    }
+
+    function renderModelHint() {
+        const hint = $('modelDurationHint');
+        if (!hint) {
+            return;
+        }
+        if (state.taskType === 'IMAGE') {
+            hint.textContent = '当前为文字生成图片，不按视频时长计费；视频与漫剧可选 5 个 Seedance 模型。';
+            return;
+        }
+        const max = currentModelMaxDuration();
+        hint.textContent = `已选模型最长支持 ${max} 秒；支持 30 秒的模型为 Seedance 2.5、Seedance 2.6（对应 2.5-flash），2.0 / 2.0 Fast / 2.0 Mini 最长 15 秒。`;
     }
 
     /** 按时长约束生成量，避免单个任务产出过多/过大的视频文件。 */
     function syncDurationLimits() {
         const durationInput = $('durationInput');
         const segmentInput = $('segmentDurationInput');
+        const max = currentModelMaxDuration();
         if (state.taskType === 'VIDEO') {
-            const version = $('modelSelect').value;
-            const max = version === 'seedance-2.0' ? 15 : 30;
             durationInput.min = '4';
             durationInput.max = String(max);
             if (!durationInput.value || Number(durationInput.value) > max) {
                 durationInput.value = String(max);
             }
         } else if (state.taskType === 'COMIC') {
+            // 漫剧与视频共用 Seedance 内容生成接口，总时长同样受所选模型单次上限约束
             durationInput.min = '5';
-            durationInput.max = '60';
-            if (!durationInput.value || Number(durationInput.value) > 60) {
-                durationInput.value = '60';
+            durationInput.max = String(max);
+            if (!durationInput.value || Number(durationInput.value) > max) {
+                durationInput.value = String(max);
             }
             segmentInput.min = '4';
-            segmentInput.max = '15';
+            segmentInput.max = String(Math.min(15, max));
+            if (!segmentInput.value || Number(segmentInput.value) > Number(segmentInput.max)) {
+                segmentInput.value = segmentInput.max;
+            }
         }
+        renderModelHint();
     }
 
     function validateDuration() {
@@ -365,10 +392,17 @@
         return true;
     }
 
-    function switchTaskType(taskType) {
-        state.taskType = taskType;
+    function hideDraftPanel() {
         state.draft = null;
         $('draftPanel').classList.add('hidden');
+        $('modelSelect').disabled = false;
+        $('durationInput').disabled = false;
+        $('segmentDurationInput').disabled = false;
+    }
+
+    function switchTaskType(taskType) {
+        state.taskType = taskType;
+        hideDraftPanel();
         document.querySelectorAll('.seg-btn').forEach((btn) => {
             btn.classList.toggle('active', btn.dataset.taskType === taskType);
         });
@@ -377,12 +411,18 @@
         $('segmentDurationField').classList.toggle('hidden', taskType !== 'COMIC');
         $('durationInput').value = taskType === 'COMIC' ? '15' : '5';
         syncDurationLimits();
+        if (taskType === 'COMIC') {
+            refreshEvenStoryboard();
+        } else {
+            $('storyboardPanel').classList.add('hidden');
+            $('storyboardRows').innerHTML = '';
+        }
     }
 
     async function optimizePrompt() {
         const originText = $('originText').value.trim();
         if (!originText) {
-            toast('请先输入原始文字描述', true);
+            toast('请先输入文字描述', true);
             return;
         }
         if (!validateDuration()) {
@@ -404,20 +444,7 @@
                     aspectRatio: $('aspectRatioSelect').value
                 }
             });
-            state.draft = resp;
-            $('optimizedText').value = resp.optimizedText;
-            let meta = resp.displayName + ' · ' + resp.resolvedModelId + ' · ' + resp.aspectRatio;
-            if (resp.segmentCount) {
-                meta += ' · ' + resp.segmentCount + ' 个分镜（每镜 ' + resp.segmentDuration + ' 秒）';
-            } else if (resp.duration) {
-                meta += ' · ' + resp.duration + ' 秒';
-            }
-            $('draftMeta').textContent = meta;
-            $('estimatedCost').textContent = formatPoints(resp.estimatedCost);
-            $('draftPanel').classList.remove('hidden');
-            if (resp.balanceAfter !== undefined) {
-                $('balanceValue').textContent = formatPoints(resp.balanceAfter);
-            }
+            showDraft(resp);
             toast('AI优化提示词已消耗 ' + formatPoints(resp.optimizeCost) + ' 积分（输入 '
                 + formatPoints(resp.promptTokens) + ' / 输出 ' + formatPoints(resp.completionTokens) + ' tokens）');
         } catch (error) {
@@ -427,11 +454,148 @@
         }
     }
 
+    /** 展示 AI 优化后的提示词草稿，并用 AI 非均分分镜表覆盖常驻分镜表。 */
+    function showDraft(resp) {
+        state.draft = resp;
+        $('draftTitle').textContent = 'AI优化后的提示词';
+        $('optimizedText').value = resp.optimizedText;
+        let meta = resp.displayName + ' · ' + resp.resolvedModelId + ' · ' + resp.aspectRatio;
+        if (resp.segmentCount) {
+            meta += ' · ' + resp.segmentCount + ' 个分镜（参考每镜 ' + resp.segmentDuration + ' 秒，可调整）';
+        } else if (resp.duration) {
+            meta += ' · ' + resp.duration + ' 秒';
+        }
+        $('draftMeta').textContent = meta;
+        renderStoryboardJson(resp.storyboardJson);
+        $('estimatedCost').textContent = formatPoints(resp.estimatedCost);
+        $('draftPanel').classList.remove('hidden');
+        // 草稿已锁定模型、总时长与参考分镜时长，避免与后端草稿参数不一致
+        $('modelSelect').disabled = true;
+        $('durationInput').disabled = true;
+        $('segmentDurationInput').disabled = true;
+        if (resp.balanceAfter !== undefined) {
+            $('balanceValue').textContent = formatPoints(resp.balanceAfter);
+        }
+    }
+
+    /** 按当前模型/总时长/参考分镜时长生成均分分镜表，并尽量保留用户已填写的逐镜描述。 */
+    function refreshEvenStoryboard() {
+        if (state.taskType !== 'COMIC' || state.draft) {
+            return;
+        }
+        const total = Number($('durationInput').value);
+        const target = Number($('segmentDurationInput').value);
+        const cap = Math.min(15, currentModelMaxDuration());
+        if (!Number.isFinite(total) || !Number.isFinite(target) || total < 5) {
+            return;
+        }
+        const ref = Math.max(4, Math.min(15, target));
+        let count = Math.min(8, Math.min(Math.floor(total / 4), Math.ceil(total / ref)));
+        count = Math.max(1, count);
+        while (count > 1 && Math.ceil(total / count) > cap) {
+            count--;
+        }
+        const base = Math.floor(total / count);
+        const remainder = total % count;
+        const existing = Array.from(document.querySelectorAll('#storyboardRows .sb-prompt'))
+            .map((el) => el.value.trim());
+        const segments = [];
+        for (let i = 0; i < count; i++) {
+            const duration = base + (i < remainder ? 1 : 0);
+            segments.push({
+                no: i + 1,
+                duration,
+                prompt: existing[i] || defaultSegmentPrompt(i + 1, count, duration)
+            });
+        }
+        renderStoryboard(segments);
+    }
+
+    function defaultSegmentPrompt(no, total, duration) {
+        if (no === 1) {
+            return `第 1 镜（共 ${total} 镜，约 ${duration} 秒）：开场建立场景与主体，保持角色形象、服装、场景光线与整体风格一致，为后续镜头做好衔接。`;
+        }
+        return `第 ${no} 镜（共 ${total} 镜，约 ${duration} 秒）：承接上一镜的动作与视线，推进剧情并展现新的景别或运动，保持角色形象、场景与光影风格统一。`;
+    }
+
+    function renderStoryboardJson(json) {
+        if (!json) {
+            refreshEvenStoryboard();
+            return;
+        }
+        try {
+            const parsed = JSON.parse(json);
+            renderStoryboard(parsed.segments || []);
+        } catch (error) {
+            refreshEvenStoryboard();
+        }
+    }
+
+    /** 展示并允许编辑均分或 AI 拆分出的分镜表；每段对应一次独立的 Seedance 调用。 */
+    function renderStoryboard(segments) {
+        const panel = $('storyboardPanel');
+        const rows = $('storyboardRows');
+        if (!Array.isArray(segments) || !segments.length) {
+            panel.classList.add('hidden');
+            rows.innerHTML = '';
+            return;
+        }
+        const max = Math.min(15, currentModelMaxDuration());
+        rows.innerHTML = segments.map((seg, index) => `
+            <div class="storyboard-row" data-index="${index}">
+                <span class="storyboard-no">镜 ${seg.no || index + 1}</span>
+                <label>时长（秒）
+                    <input class="sb-duration" type="number" min="4" max="${max}" value="${seg.duration}"/>
+                </label>
+                <label>本镜画面描述
+                    <textarea class="sb-prompt" rows="2">${escapeHtml(seg.prompt || '')}</textarea>
+                </label>
+            </div>`).join('');
+        panel.classList.remove('hidden');
+    }
+
+    /** 收集编辑后的分镜表并做本地校验，返回 JSON 字符串。 */
+    function collectStoryboardJson(total) {
+        const rowEls = Array.from(document.querySelectorAll('#storyboardRows .storyboard-row'));
+        if (!rowEls.length) {
+            return null;
+        }
+        const segments = rowEls.map((row, index) => ({
+            no: index + 1,
+            duration: Number(row.querySelector('.sb-duration').value),
+            prompt: row.querySelector('.sb-prompt').value.trim()
+        }));
+        const sum = segments.reduce((acc, seg) => acc + (Number.isFinite(seg.duration) ? seg.duration : 0), 0);
+        const cap = Math.min(15, currentModelMaxDuration());
+        if (segments.some((seg) => !Number.isFinite(seg.duration) || seg.duration < 4 || seg.duration > cap)) {
+            toast(`每个分镜时长需在 4-${cap} 秒之间`, true);
+            return null;
+        }
+        if (segments.length > 8) {
+            toast('分镜数量不能超过 8 个', true);
+            return null;
+        }
+        if (segments.some((seg) => !seg.prompt)) {
+            toast('请填写每个分镜的画面描述', true);
+            return null;
+        }
+        if (sum !== total) {
+            toast(`分镜时长之和（${sum} 秒）需等于总时长（${total} 秒）`, true);
+            return null;
+        }
+        return JSON.stringify({ segments });
+    }
+
     async function confirmDraft() {
         if (!state.draft) {
             return;
         }
         const draft = state.draft;
+        const storyboardJson = state.taskType === 'COMIC'
+            ? collectStoryboardJson(draft.duration) : null;
+        if (storyboardJson === null && state.taskType === 'COMIC') {
+            return;
+        }
         const btn = $('confirmBtn');
         setBusy(btn, true, '创建任务中…');
         try {
@@ -441,11 +605,11 @@
                     draftId: draft.draftId,
                     segmentDuration: draft.segmentDuration,
                     optimizedText: $('optimizedText').value.trim(),
-                    aspectRatio: $('aspectRatioSelect').value
+                    aspectRatio: $('aspectRatioSelect').value,
+                    storyboardJson
                 }
             });
-            state.draft = null;
-            $('draftPanel').classList.add('hidden');
+            hideDraftPanel();
             if (resp.balance !== undefined) {
                 $('balanceValue').textContent = formatPoints(resp.balance);
             }
@@ -460,8 +624,9 @@
 
     async function directGenerate() {
         const originText = $('originText').value.trim();
-        if (!originText) {
-            toast('请先输入原始文字描述', true);
+        const isComic = state.taskType === 'COMIC';
+        if (!originText && !isComic) {
+            toast('请先输入文字描述', true);
             return;
         }
         if (!validateDuration()) {
@@ -469,22 +634,34 @@
         }
         const btn = $('directGenerateBtn');
         const duration = state.taskType === 'IMAGE' ? null : Number($('durationInput').value);
-        const segmentDuration = state.taskType === 'COMIC' ? Number($('segmentDurationInput').value) : null;
+        const segmentDuration = isComic ? Number($('segmentDurationInput').value) : null;
+        const payload = {
+            originText,
+            taskType: state.taskType,
+            modelVersion: $('modelSelect').value,
+            duration,
+            segmentDuration,
+            aspectRatio: $('aspectRatioSelect').value
+        };
+        if (isComic) {
+            // 常驻分镜表中的用户编辑结果直接用于本次生成，不调用 AI 优化模型
+            const storyboardJson = collectStoryboardJson(duration);
+            if (storyboardJson === null) {
+                return;
+            }
+            payload.storyboardJson = storyboardJson;
+        }
+        if (!originText && !(payload.storyboardJson && payload.storyboardJson.length > 2)) {
+            toast('请先输入文字描述或填写分镜表', true);
+            return;
+        }
         setBusy(btn, true, '创建任务中…');
         try {
             const resp = await api('/api/prompt/direct', {
                 method: 'POST',
-                body: {
-                    originText,
-                    taskType: state.taskType,
-                    modelVersion: $('modelSelect').value,
-                    duration,
-                    segmentDuration,
-                    aspectRatio: $('aspectRatioSelect').value
-                }
+                body: payload
             });
-            state.draft = null;
-            $('draftPanel').classList.add('hidden');
+            hideDraftPanel();
             if (resp.balance !== undefined) {
                 $('balanceValue').textContent = formatPoints(resp.balance);
             }
@@ -540,13 +717,34 @@
         container.innerHTML = state.tasks.map(renderTaskCard).join('');
     }
 
+    function parseStoryboardProgress(task) {
+        if (!task || !task.extraJson) {
+            return null;
+        }
+        try {
+            const extra = JSON.parse(task.extraJson);
+            if (!Array.isArray(extra.items) || !extra.items.length) {
+                return null;
+            }
+            const succeeded = extra.items.filter((item) => item.status === 'SUCCEEDED').length;
+            const failed = extra.items.find((item) => item.status === 'FAILED');
+            return { total: extra.items.length, succeeded, failedNo: failed ? failed.no : null };
+        } catch (error) {
+            return null;
+        }
+    }
+
     function renderTaskCard(task) {
         const records = task.records || [];
+        const progress = parseStoryboardProgress(task);
+        const segmentTotal = progress ? progress.total : records.length;
         const promptText = task.prompt && task.prompt.length > 140 ? task.prompt.slice(0, 140) + '…' : (task.prompt || '');
         const error = task.errorMessage
             ? `<div class="task-error">失败原因：${escapeHtml(task.errorMessage)}</div>` : '';
+        const progressText = progress
+            ? `<span>分镜进度 ${progress.succeeded}/${progress.total}</span>` : '';
         const recordsHtml = records.length
-            ? `<div class="records">${records.map(renderRecord).join('')}</div>` : '';
+            ? `<div class="records">${records.map((record) => renderRecord(record, segmentTotal)).join('')}</div>` : '';
         return `
             <article class="task-card">
                 <div class="task-head">
@@ -557,6 +755,7 @@
                     <div class="task-meta">
                         <span>#${task.id}</span>
                         ${task.aspectRatio ? `<span>${escapeHtml(task.aspectRatio)}</span>` : ''}
+                        ${progressText}
                         <span>消耗 ${formatPoints(task.costAmount)} 积分</span>
                         <span>${formatTime(task.createdAt)}</span>
                         <button type="button" class="link-btn danger task-delete"
@@ -569,7 +768,7 @@
             </article>`;
     }
 
-    function renderRecord(record) {
+    function renderRecord(record, segmentTotal) {
         const url = record.url || '';
         const isSvgPreview = url.toLowerCase().includes('.svg');
         let media;
@@ -578,13 +777,14 @@
         } else {
             media = `<img src="${escapeHtml(url)}" alt="${escapeHtml(record.mediaType)} 生成结果" loading="lazy"/>`;
         }
-        const segmentLabel = record.segmentNo > 1 || record.taskId ? `分镜 ${record.segmentNo}` : '';
+        const segmentLabel = record.segmentNo > 1 || record.taskId
+            ? `分镜 ${record.segmentNo}${segmentTotal ? ' / ' + segmentTotal : ''}` : '';
         const typeLabel = record.mediaType === 'VIDEO' ? '视频' : '图片';
         return `
             <div class="record">
                 ${media}
                 <div class="record-foot">
-                    <span>${typeLabel}${record.duration ? ' · ' + record.duration + 's' : ''} · ${segmentLabel}</span>
+                    <span>${typeLabel}${record.duration ? ' · ' + record.duration + 's' : ''}${segmentLabel ? ' · ' + segmentLabel : ''}</span>
                     <span class="record-actions">
                         <a href="${escapeHtml(url)}" target="_blank" rel="noopener">原文件</a>
                         <button type="button" class="link-btn danger record-delete"
@@ -851,12 +1051,24 @@
         document.querySelectorAll('.seg-btn').forEach((btn) => {
             btn.addEventListener('click', () => switchTaskType(btn.dataset.taskType));
         });
-        $('modelSelect').addEventListener('change', syncDurationLimits);
+        $('modelSelect').addEventListener('change', () => {
+            syncDurationLimits();
+            refreshEvenStoryboard();
+        });
+        $('durationInput').addEventListener('change', refreshEvenStoryboard);
+        $('segmentDurationInput').addEventListener('change', refreshEvenStoryboard);
+        $('resetStoryboardBtn').addEventListener('click', () => {
+            document.querySelectorAll('#storyboardRows .sb-prompt').forEach((el) => {
+                el.value = '';
+            });
+            refreshEvenStoryboard();
+            toast('已按当前参考分镜时长重新均分');
+        });
         $('optimizeBtn').addEventListener('click', optimizePrompt);
         $('directGenerateBtn').addEventListener('click', directGenerate);
         $('keepEditBtn').addEventListener('click', () => {
             $('originText').focus();
-            toast('可修改原始描述或把优化结果粘回上方重新优化，也可直接编辑下方结果');
+            toast('可修改原始描述或把优化结果粘回上方重新优化，也可直接编辑下方分镜与提示词');
         });
         $('confirmBtn').addEventListener('click', confirmDraft);
 

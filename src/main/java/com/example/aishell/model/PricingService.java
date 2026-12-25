@@ -73,8 +73,8 @@ public class PricingService {
         }
         BigDecimal cost = switch (taskType) {
             case IMAGE -> imageCostFor(modelVersion);
-            case VIDEO -> videoCostFor(modelVersion, duration, 4, 30);
-            case COMIC -> videoCostFor(modelVersion, duration, 5, 60);
+            case VIDEO -> videoCostFor(modelVersion, duration, 4, ModelCatalog.maxDurationSeconds(modelVersion));
+            case COMIC -> videoCostFor(modelVersion, duration, 5, ModelCatalog.maxDurationSeconds(modelVersion));
         };
         return cost.setScale(2, RoundingMode.HALF_UP);
     }

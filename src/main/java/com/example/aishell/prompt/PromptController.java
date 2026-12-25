@@ -30,7 +30,14 @@ public class PromptController {
     @PostMapping("/confirm")
     public ConfirmResponse confirm(@Valid @RequestBody ConfirmRequest request) {
         return promptService.confirm(UserContext.require(), request.draftId(),
-                request.segmentDuration(), request.optimizedText(), request.aspectRatio());
+                request.segmentDuration(), request.optimizedText(), request.aspectRatio(),
+                request.storyboardJson());
+    }
+
+    /** 不经过 AI 优化，直接生成均分的可编辑漫剧分镜表草稿，不扣优化积分。 */
+    @PostMapping("/storyboard")
+    public OptimizeResponse storyboard(@Valid @RequestBody DirectGenerateRequest request) {
+        return promptService.prepareStoryboard(UserContext.require(), request);
     }
 
     /** 不经过 AI 优化，直接用原始描述扣费创建任务。 */

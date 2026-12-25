@@ -48,6 +48,13 @@ public interface AiTaskRepository extends JpaRepository<AiTask, Long> {
     @Query("update AiTask t set t.providerTaskId = :providerTaskId where t.id = :id")
     int updateProviderTaskId(@Param("id") Long id, @Param("providerTaskId") String providerTaskId);
 
+    /** 保存漫剧分镜执行进度与当前分镜的上游任务ID。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update AiTask t set t.extraJson = :extraJson, t.providerTaskId = :providerTaskId where t.id = :id")
+    int updateComicProgress(@Param("id") Long id,
+                            @Param("extraJson") String extraJson,
+                            @Param("providerTaskId") String providerTaskId);
+
     /** 条件更新 RUNNING → 终态（SUCCEEDED / FAILED / CANCELED）。 */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""

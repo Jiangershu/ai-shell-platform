@@ -20,5 +20,7 @@ public record OptimizeResponse(
         BigDecimal optimizeCost,
         BigDecimal balanceAfter,
         long promptTokens,
-        long completionTokens) {
+        long completionTokens,
+        /** 漫剧分镜表 JSON：{"segments":[{"no":1,"duration":5,"prompt":"..."}]}，非漫剧为 null。 */
+        String storyboardJson) {
 }

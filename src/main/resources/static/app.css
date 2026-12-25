@@ -220,6 +220,11 @@ textarea {
     font-size: 12px;
 }
 
+.model-hint {
+    margin: -6px 0 14px;
+    color: var(--accent);
+}
+
 /* ---------- 工作台 ---------- */
 .app {
     min-height: 100vh;
@@ -336,6 +341,10 @@ textarea {
     margin-bottom: 14px;
 }
 
+.optimize-row {
+    margin-bottom: 14px;
+}
+
 .actions {
     display: flex;
     align-items: center;
@@ -380,6 +389,76 @@ textarea {
     justify-content: flex-end;
     gap: 10px;
     flex-wrap: wrap;
+}
+
+.storyboard-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(56, 189, 248, 0.24);
+    background: rgba(11, 20, 38, 0.65);
+}
+
+.storyboard-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.storyboard-head strong {
+    color: var(--accent-2);
+    font-size: 14px;
+}
+
+.storyboard-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 300px;
+    overflow-y: auto;
+}
+
+.storyboard-row {
+    display: grid;
+    grid-template-columns: auto 76px 1fr;
+    align-items: start;
+    gap: 8px;
+    padding: 8px;
+    border-radius: 10px;
+    border: 1px solid var(--panel-border);
+    background: rgba(17, 27, 48, 0.72);
+}
+
+.storyboard-row label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.storyboard-row input, .storyboard-row textarea {
+    width: 100%;
+    border-radius: 8px;
+    border: 1px solid var(--panel-border);
+    background: rgba(7, 13, 26, 0.8);
+    padding: 6px 8px;
+    font-size: 13px;
+}
+
+.storyboard-row textarea {
+    resize: vertical;
+    min-height: 54px;
+}
+
+.storyboard-no {
+    padding-top: 6px;
+    color: var(--accent);
+    font-weight: 600;
+    font-size: 13px;
 }
 
 /* ---------- 历史任务 ---------- */

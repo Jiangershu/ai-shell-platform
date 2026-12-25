@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS `ai_task` (
   `provider_task_id` VARCHAR(128) DEFAULT NULL COMMENT '方舟侧任务ID',
   `status` VARCHAR(16) NOT NULL DEFAULT 'QUEUED' COMMENT 'QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELED',
   `error_message` VARCHAR(512) DEFAULT NULL COMMENT '任务失败或取消的原因',
-  `extra_json` JSON DEFAULT NULL COMMENT '漫剧分镜配置等扩展信息',
+  `extra_json` LONGTEXT DEFAULT NULL COMMENT '漫剧分镜执行计划（含逐段时长、提示词与状态）等扩展信息',
   `deleted` TINYINT NOT NULL DEFAULT 0 COMMENT '是否已移入回收站：0否 1是（任务描述随产物一起进入回收站）',
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '任务创建时间',
   `started_at` DATETIME DEFAULT NULL COMMENT '开始执行时间',
@@ -146,5 +146,5 @@ CREATE TABLE IF NOT EXISTS `generation_record` (
   PRIMARY KEY (`id`),
   KEY `idx_task` (`task_id`),
   KEY `idx_user_created` (`user_id`, `created_at`),
-  KEY `idx_task_segment` (`task_id`, `segment_no`)
+  UNIQUE KEY `uk_task_segment` (`task_id`, `segment_no`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='生成结果记录表：保存任务产出的图片/视频/分镜文件地址与元数据';

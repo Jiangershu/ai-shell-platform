@@ -24,4 +24,17 @@ public class PromptOptimizerConfig {
         }
         return new MockPromptOptimizer();
     }
+
+    @Bean
+    public ComicStoryboardPlanner comicStoryboardPlanner(AiProperties properties, JsonMapper jsonMapper) {
+        String provider = properties.getOptimizerProvider() == null
+                || properties.getOptimizerProvider().isBlank()
+                ? properties.getProvider()
+                : properties.getOptimizerProvider();
+        String normalized = provider == null ? "" : provider.trim();
+        if ("live".equalsIgnoreCase(normalized) || "ark".equalsIgnoreCase(normalized)) {
+            return new ArkComicStoryboardPlanner(properties, jsonMapper);
+        }
+        return new MockComicStoryboardPlanner();
+    }
 }

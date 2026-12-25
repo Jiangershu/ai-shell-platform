@@ -28,7 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  *   <li>图片：Seedream 同步接口 POST /api/v3/images/generations</li>
  *   <li>视频：Seedance 异步任务 POST /api/v3/contents/generations/tasks + GET .../tasks/{id}</li>
- *   <li>漫剧：与视频共用 Seedance 异步内容生成接口（app.ai.comic-model-id）</li>
+ *   <li>漫剧：与视频共用 Seedance 异步内容生成接口与同版本模型 ID</li>
  * </ul>
  */
 public class ArkModelGateway implements ModelGateway {

@@ -76,6 +76,8 @@ app:
       seedream-5.0: dola-seedream-5-0-pro-260628
       seedream-5.5: dola-seedream-5-0-pro-260628
       seedance-2.0: doubao-seedance-2-0-260128
+      seedance-2.0-fast: doubao-seedance-2-0-fast-260128
+      seedance-2.0-mini: doubao-seedance-2-0-mini-260615
       seedance-2.5: doubao-seedance-2-5-260628
       seedance-2.6: doubao-seedance-2-5-flash-261115
     # 文字生成图片独立网关：仅 IMAGE 任务生效，视频/漫剧与 AI 优化提示词仍走千星；
@@ -118,9 +120,11 @@ app:
     image-cost:
       seedream-5.0: 30
       seedream-5.5: 13
-    # 视频/漫剧生成（积分/秒，720P 无视频素材输入）：Seedance 2.0=150，2.5=227，2.5 flash=149
+    # 视频/漫剧生成（积分/秒，720P 无视频素材输入）：2.0=150，2.0 fast=120，2.0 mini=75，2.5=227，2.5 flash=149
     video-per-second:
       seedance-2.0: 150
+      seedance-2.0-fast: 120
+      seedance-2.0-mini: 75
       seedance-2.5: 227
       seedance-2.6: 149
 

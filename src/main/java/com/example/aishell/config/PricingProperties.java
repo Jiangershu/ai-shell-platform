@@ -29,9 +29,11 @@ public class PricingProperties {
             "seedream-5.0", new BigDecimal("30"),
             "seedream-5.5", new BigDecimal("13"));
 
-    /** 视频/漫剧生成单价（积分/秒，720P 无视频素材输入）：Seedance 2.0=150，2.5=227，2.5 flash=149。 */
+    /** 视频/漫剧生成单价（积分/秒，720P 无视频素材输入）：2.0=150，2.0 fast=120，2.0 mini=75，2.5=227，2.5 flash=149。 */
     private Map<String, BigDecimal> videoPerSecond = Map.of(
             "seedance-2.0", new BigDecimal("150"),
+            "seedance-2.0-fast", new BigDecimal("120"),
+            "seedance-2.0-mini", new BigDecimal("75"),
             "seedance-2.5", new BigDecimal("227"),
             "seedance-2.6", new BigDecimal("149"));
 

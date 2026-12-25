@@ -18,10 +18,12 @@ public class ModelController {
     @GetMapping
     public List<ModelView> list() {
         return modelCatalog.list().stream()
-                .map(spec -> new ModelView(spec.taskType(), spec.version(), spec.displayName(), spec.modelId()))
+                .map(spec -> new ModelView(spec.taskType(), spec.version(), spec.displayName(), spec.modelId(),
+                        ModelCatalog.maxDurationByModelId(spec.modelId())))
                 .toList();
     }
 
-    public record ModelView(TaskType taskType, String version, String displayName, String modelId) {
+    public record ModelView(TaskType taskType, String version, String displayName, String modelId,
+                            int maxDurationSeconds) {
     }
 }
